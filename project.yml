@@ -21,6 +21,10 @@ fileGroups:
 packages:
   DiskeedKit:
     path: Packages/DiskeedKit
+  # The only third-party code, for updates. Raise the version here and in THIRD_PARTY_NOTICES.md together.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 
 settings:
   base:
@@ -47,6 +51,7 @@ targets:
     dependencies:
       - package: DiskeedKit
         product: DiskeedCore
+      - package: Sparkle
       - target: DiskeedFinderExtension
       - target: diskeed-cli
         embed: true
@@ -69,6 +74,10 @@ targets:
         NSDesktopFolderUsageDescription: Diskeed copies files and counts used space.
         NSDocumentsFolderUsageDescription: Diskeed copies files and counts used space.
         NSDownloadsFolderUsageDescription: Diskeed copies files and counts used space.
+        # Updates through Sparkle. Both values are built into every release: changing one cuts installed copies off.
+        # Without SUEnableAutomaticChecks, Sparkle asks on the second launch before it checks by itself.
+        SUFeedURL: https://github.com/gicek/diskeed/releases/latest/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         CFBundleURLTypes:
           - CFBundleURLName: com.gicek.diskeed
             CFBundleTypeRole: Viewer

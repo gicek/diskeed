@@ -23,7 +23,14 @@ struct SettingsView: View {
         }
     }
 
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "", build = info?["CFBundleVersion"] as? String ?? ""
+        return "\(version) (\(build))"
+    }
+
     var body: some View {
+        @Bindable var updates = UpdateController.shared
         Form {
             Section("Menu Bar") {
                 Toggle("Show Diskeed in the menu bar", isOn: $menuBar)
@@ -84,6 +91,17 @@ struct SettingsView: View {
                     }
                 }
                 Text("Without it, some folders cannot be counted.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
+                LabeledContent("Version") {
+                    HStack {
+                        Text(verbatim: version).foregroundStyle(.secondary).monospacedDigit()
+                        Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
+                    }
+                }
+                Text("Diskeed asks GitHub for a newer version. Nothing about you or your Mac is sent.").font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped).frame(width: 440).fixedSize(horizontal: false, vertical: true)

@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.activate()
+        UpdateController.shared.start()
         // A launch caused by a URL is not a default launch. The request decides what to show.
         if n.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true { AppModel.shared.openMain?() }
         #if DEBUG

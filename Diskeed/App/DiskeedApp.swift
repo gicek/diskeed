@@ -17,6 +17,9 @@ struct DiskeedApp: App {
         .handlesExternalEvents(matching: [])
         .commands {
             MainWindowAccess()
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { UpdateController.shared.check() }.disabled(!UpdateController.shared.canCheck)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Transfer…") {
                     model.showTransfer(.own); model.transfer.pickSources()
