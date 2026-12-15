@@ -15,9 +15,20 @@ public struct ProcessRate: Identifiable, Sendable, Hashable {
     public let path: String
     public let read: Double, write: Double
     /// The processes of an app change, so the path of the app is the stable identity.
-    public var id: String { appPath ?? (path.isEmpty ? "\(pid)" : path) }
+    public let id: String
     /// The app that a process belongs to.
-    public var appPath: String? { Processes.app(containing: path) }
+    public let appPath: String?
+
+    /// Works out the app once. Sorting and grouping ask for the identity many times.
+    init(pid: Int32, name: String, path: String, read: Double, write: Double) {
+        self.pid = pid
+        self.name = name
+        self.path = path
+        self.read = read
+        self.write = write
+        appPath = Processes.app(containing: path)
+        id = appPath ?? (path.isEmpty ? "\(pid)" : path)
+    }
     public var total: Double { read + write }
     /// Slower apps are not listed.
     static let notable = 50_000.0
@@ -43,23 +54,29 @@ public final class ActivitySampler {
     private var lastDiskTime = 0.0
     private var lastProcs: [Int32: (read: UInt64, write: UInt64)] = [:]
     private var lastProcTime = 0.0
+    /// The BSD name of the disk behind each driver, by registry ID. A driver keeps its disk, and an ID is not used again.
+    private var diskNames: [UInt64: String] = [:]
     public init() {}
 
-    static func counters() -> [String: Counters] {
-        var out: [String: Counters] = [:]
+    private func counters() -> [String: Counters] {
+        var out: [String: Counters] = [:], names: [UInt64: String] = [:]
         for d in RegEntry.services("IOBlockStorageDriver") {
+            let id = d.id
             guard let s = d.dict("Statistics"),
-                let bsd = d.children.first(where: { $0.isKind(of: "IOMedia") })?.string("BSD Name")
+                let bsd = diskNames[id] ?? d.children.first(where: { $0.isKind(of: "IOMedia") })?.string("BSD Name")
             else { continue }
+            names[id] = bsd
             func v(_ k: String) -> UInt64 { (s[k] as? NSNumber)?.uint64Value ?? 0 }
             out[bsd] = Counters(read: v("Bytes (Read)"), write: v("Bytes (Write)"))
         }
+        // Forgets the drivers that are gone.
+        diskNames = names
         return out
     }
 
     /// Rates by BSD name of the whole disk. Empty on the first call.
     public func disks() -> [String: DiskRate] {
-        let cur = Self.counters(), t = now(), dt = t - lastDiskTime
+        let cur = counters(), t = now(), dt = t - lastDiskTime
         defer { lastDisks = cur; lastDiskTime = t }
         guard lastDiskTime > 0, dt > 0.01 else { return [:] }
         var out: [String: DiskRate] = [:]

@@ -181,7 +181,8 @@ public enum PortInspector {
         }.sorted { $0.locationID < $1.locationID }
     }
 
-    public static func ports() -> [PortInfo] {
+    /// - Parameter usbDevices: The devices, if the caller has just read them for the volumes as well.
+    public static func ports(usbDevices: [USBDevice]? = nil) -> [PortInfo] {
         // Older Macs use AppleTCController*, with the same fields.
         var entries: [UInt64: RegEntry] = [:]
         for c in [
@@ -190,7 +191,7 @@ public enum PortInspector {
         ] {
             for e in RegEntry.services(c) where e.string("PortTypeDescription") != nil { entries[e.id] = e }
         }
-        let devices = usbDevices()
+        let devices = usbDevices ?? Self.usbDevices()
 
         func key(_ e: RegEntry) -> String? {
             guard let t = e.string("ParentBuiltInPortTypeDescription") ?? e.string("ParentPortTypeDescription"),

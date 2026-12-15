@@ -14,8 +14,13 @@ enum Processes {
     }
 
     static func path(_ pid: Int32) -> String {
-        var buffer = [CChar](repeating: 0, count: 4096)
-        return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cBuffer: buffer) : ""
+        withUnsafeTemporaryAllocation(of: CChar.self, capacity: 4096) { buffer in
+            let length = Int(proc_pidpath(pid, buffer.baseAddress, UInt32(buffer.count)))
+            guard length > 0, let start = buffer.baseAddress else { return "" }
+            return start.withMemoryRebound(to: UInt8.self, capacity: length) {
+                String(decoding: UnsafeBufferPointer(start: $0, count: length), as: UTF8.self)
+            }
+        }
     }
 
     /// The outermost app bundle that contains an executable. Helper processes belong to the app around them.

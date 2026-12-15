@@ -101,10 +101,11 @@ public enum VolumeInspector {
         .volumeIsLocalKey, .volumeUUIDStringKey,
     ]
 
-    public static func all() -> [VolumeInfo] {
+    /// - Parameter usbDevices: The devices, if the caller has just read them for the ports as well.
+    public static func all(usbDevices: [USBDevice]? = nil) -> [VolumeInfo] {
         // `info` reads the values, so fetching them here as well would ask every server twice.
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        let devices = PortInspector.usbDevices(), mounts = mounts()
+        let devices = usbDevices ?? PortInspector.usbDevices(), mounts = mounts()
         return urls.compactMap { info($0, devices, mounts) }
             .sorted { ($0.isStartup ? 0 : 1, $0.name) < ($1.isStartup ? 0 : 1, $1.name) }
     }
