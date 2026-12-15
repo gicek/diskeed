@@ -3,19 +3,6 @@ import DiskeedCore
 import Observation
 import SwiftUI
 
-struct RatePoint: Identifiable { let id: Int; let read: Double; let write: Double }
-
-enum TransferTab: CaseIterable {
-    case finder, own
-
-    var title: String {
-        switch self {
-        case .finder: String(localized: "Finder Copies")
-        case .own: String(localized: "New Transfer")
-        }
-    }
-}
-
 @MainActor @Observable
 final class AppModel {
     static let shared = AppModel()
@@ -61,9 +48,12 @@ final class AppModel {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { FullDiskAccess.refresh() }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willUnmountNotification, object: nil, queue: .main) { n in
-            let p = (n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path
-            MainActor.assumeIsolated { AppModel.shared.breakdown.cancel(path: p) }
+        // Also when another app ejects the disk: before, so that nothing keeps it busy, and after, in case it was pulled out.
+        for n in [NSWorkspace.willUnmountNotification, NSWorkspace.didUnmountNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { n in
+                guard let p = (n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path else { return }
+                MainActor.assumeIsolated { AppModel.shared.release(p) }
+            }
         }
         refreshHardware()
         // Only used on the sampling queue.
@@ -94,10 +84,13 @@ final class AppModel {
         totalHistory.append(RatePoint(id: tick, read: t.read, write: t.write))
         if totalHistory.count > 60 { totalHistory.removeFirst(totalHistory.count - 60) }
         if tick % 3 == 0 { refreshHardware() }
-        if tick >= 10, tick % 5 == 0 {
-            breakdown.consider(volumes, busy: transfer.isRunning || bench.isRunning || space.isScanning || !finder.active.isEmpty)
-        }
+        // Gives way within a second, and takes its time to begin.
+        if isBusy { breakdown.yield() } else if tick >= 10, tick % 5 == 0 { breakdown.consider(volumes) }
     }
+
+    /// Something measures or moves data, so background work has to wait and a benchmark would be wrong.
+    var isBusy: Bool { isCopying || bench.isRunning || space.isScanning }
+    var isCopying: Bool { transfer.isRunning || !finder.active.isEmpty }
 
     func refreshHardware() {
         guard !isRefreshing else { needsRefresh = true; return }
@@ -107,7 +100,7 @@ final class AppModel {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.isRefreshing = false
-                    if self.volumes != v { self.volumes = v }
+                    if self.volumes != v { self.volumes = v; FileIcons.reset() }
                     self.finder.watch(v)
                     // Return to the overview when the disk on screen is ejected.
                     if case .volume(let id) = self.page, !v.contains(where: { $0.id == id }) { self.page = .section(.overview) }
@@ -162,7 +155,7 @@ final class AppModel {
                     guard let volume, !self.bench.isRunning else { return }
                     self.bench.volumeID = volume.id
                     // During a copy the result would be wrong and the copy would slow down, so only show the page.
-                    if !self.transfer.isRunning, self.finder.active.isEmpty { self.bench.start(volume) }
+                    if !self.isCopying { self.bench.start(volume) }
                 }
             }
         }
@@ -181,9 +174,15 @@ final class AppModel {
         transfer.enqueue(r.sources, to: destination)
     }
 
+    /// Ends everything that reads from a volume. Otherwise macOS reports that the disk is in use.
+    private func release(_ mountPoint: String) {
+        if let root = space.root, DataVolume.isInside(root, mountPoint: mountPoint) { space.close() }
+        breakdown.cancel(path: mountPoint)
+        InfoPanels.shared.close(on: mountPoint)
+    }
+
     func eject(_ v: VolumeInfo) {
-        if space.root == v.scanRoot { space.close() }
-        breakdown.cancel(path: v.path)
+        release(v.path)
         let url = URL(fileURLWithPath: v.path)
         DispatchQueue.global().async {
             do { try NSWorkspace.shared.unmountAndEjectDevice(at: url) } catch {

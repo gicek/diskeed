@@ -56,7 +56,7 @@ final class SpaceModel {
                     if !self.isVisible { self.disappeared() }
                 }
             }
-            if ok, !loaded { Thread.sleep(forTimeInterval: 1.5); s.save() }
+            if ok, !loaded { s.save() }
         }
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -96,10 +96,12 @@ final class SpaceModel {
         guard let s = scanner, isReady, !isResuming else { return }
         let g = generation
         DispatchQueue.global(qos: .utility).async {
-            guard s.save() else { return }
+            let saved = s.save()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard self.generation == g, !self.isVisible else { return }
+                    // Not saved while the index catches up with past changes. Try again later.
+                    guard saved else { self.disappeared(); return }
                     // A change after the save is in the event history and follows when the index is loaded.
                     s.stopWatching()
                     self.scanner = nil
@@ -140,7 +142,12 @@ final class SpaceModel {
         s.stopWatching(); s.cancel()
         if isReady { DispatchQueue.global(qos: .utility).async { s.save() } }
     }
-    func navigate(_ p: String) { guard isReady else { return }; mode = .folders; path = p; reload() }
+    func navigate(_ p: String) {
+        guard isReady else { return }
+        path = p
+        // Changing the mode reloads by itself.
+        if mode == .folders { reload() } else { mode = .folders }
+    }
 
     var breadcrumbs: [(name: String, path: String)] {
         guard let root else { return [] }

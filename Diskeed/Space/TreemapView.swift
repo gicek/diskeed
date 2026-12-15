@@ -3,7 +3,11 @@ import SwiftUI
 
 /// A map of nested tiles with areas in proportion to their size. Made of views, because Canvas reserves about 80 MB of graphics memory.
 struct TreemapView: View {
-    struct Tile: Equatable { let item: SpaceItem?; let rect: CGRect; let depth: Int; let color: Color; let top: String; let labelled: Bool }
+    struct Tile: Equatable {
+        let item: SpaceItem?; let rect: CGRect; let depth: Int; let color: Color; let top: String; let labelled: Bool
+        /// A folder appears once per level.
+        var id: String { "\(depth)/\(item?.path ?? top)" }
+    }
     let items: [SpaceItem], nested: [String: [SpaceItem]], hues: [String: Int]
     @Binding var selection: String?
     @Binding var hovered: SpaceItem?
@@ -15,7 +19,7 @@ struct TreemapView: View {
             ZStack(alignment: .topLeading) {
                 // Pointing at a tile changes only the highlight, so the other tiles are not updated.
                 TileLayer(tiles: tiles).equatable()
-                ForEach(tiles.filter(isHighlighted), id: \.rect.debugDescription) { t in
+                ForEach(tiles.filter(isHighlighted), id: \.id) { t in
                     let picked = t.depth == 0 && t.item?.path == selection
                     t.shape.fill(t.color.opacity(t.item?.path == hovered?.path ? 0.16 : 0))
                         .overlay { t.shape.strokeBorder(t.color, lineWidth: picked ? 2.5 : 1.5) }

@@ -53,7 +53,7 @@ private struct VolumeCard: View {
                         VolumeIcon(volume: volume, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(volume.name).font(.headline).lineLimit(1)
-                            Text(volume.connectionText).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                            Text(connection).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundStyle(.tertiary).opacity(
@@ -63,14 +63,14 @@ private struct VolumeCard: View {
                         StorageBar(volume: volume)
                         HStack {
                             Text("\(Fmt.bytes(volume.available)) available").foregroundStyle(
-                                volume.usedFraction > 0.9 ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                                volume.isNearlyFull ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                             Spacer()
                             Text("\(Fmt.bytes(volume.total)) total").foregroundStyle(.secondary)
                         }
                         .font(.callout).monospacedDigit()
                     }
                     // macOS does not count the throughput of network volumes. The line keeps its place, so that the cards line up.
-                    RateLine(rate: model.rate(volume) ?? DiskRate())
+                    RateLine(rate: model.rate(volume) ?? DiskRate(), column: 110)
                         .opacity(volume.kind == .network ? 0 : 1).accessibilityHidden(volume.kind == .network)
                 }
             }
@@ -80,5 +80,14 @@ private struct VolumeCard: View {
         .buttonStyle(.plain).onHover { hover = $0 }
         .contextMenu { VolumeActions(volume: volume) }
         .accessibilityHint("Opens the details of the disk")
+    }
+
+    private var connection: String {
+        if let l = volume.link { return Fmt.list([l.title, Fmt.bits(l.bitsPerSecond)]) }
+        switch volume.kind {
+        case .internalDisk: return String(localized: "Built-in")
+        case .network: return Fmt.list([String(localized: "Network"), volume.protocolTitle].filter { !$0.isEmpty })
+        default: return volume.protocolTitle
+        }
     }
 }

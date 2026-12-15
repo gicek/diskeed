@@ -18,11 +18,11 @@ struct InfoPanelView: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    let p = Fmt.bytes(s.allocated).split(separator: " ")
+                    let p = Fmt.bytesParts(s.allocated)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(p[0]).font(.system(size: 40, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(
+                        Text(p.value).font(.system(size: 40, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(
                             .numericText())
-                        Text(p[1]).font(.system(size: 17, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                        Text(p.unit).font(.system(size: 17, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if !s.finished { ProgressView().controlSize(.small) }
@@ -43,7 +43,7 @@ struct InfoPanelView: View {
             HStack {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(info.paths.map { URL(fileURLWithPath: $0) }) }
                 Spacer()
-                if info.paths.count == 1, let c = isFolder {
+                if let c = info.folder {
                     Button("Open in Space") {
                         close(); model.showSpace(c)
                     }.buttonStyle(.glassProminent)
@@ -57,10 +57,6 @@ struct InfoPanelView: View {
         .onExitCommand(perform: close)
     }
 
-    private var isFolder: String? {
-        var d: ObjCBool = false
-        return FileManager.default.fileExists(atPath: info.paths[0], isDirectory: &d) && d.boolValue ? info.paths[0] : nil
-    }
     /// The bar says nothing when almost every file is of an unknown type.
     private func showsKinds(_ s: FolderSummary) -> Bool {
         s.files > 1 && s.allocated > 0 && Double(s.kinds[FolderSummary.Kind.other.rawValue]) < Double(s.allocated) * 0.95
@@ -84,7 +80,7 @@ struct InfoPanelView: View {
             Text("Largest Items").font(.callout.weight(.semibold))
             ForEach(top) { c in
                 HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: c.path)).resizable().frame(width: 18, height: 18)
+                    Image(nsImage: FileIcons.icon(c.path)).resizable().frame(width: 18, height: 18)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(c.name).lineLimit(1).truncationMode(.middle)

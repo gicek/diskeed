@@ -1,7 +1,10 @@
 import DiskeedCore
 import SwiftUI
 
-/// A line through points, optionally closed at the bottom to fill the area below it. `x` and `y` are the visible ranges from 0.
+/// One second of throughput in a live chart.
+struct RatePoint: Identifiable { let id: Int; let read: Double; let write: Double }
+
+/// A line through points, optionally closed at the bottom to fill the area below it. `x` is the visible range and `top` the highest visible value.
 private struct PlotLine: Shape {
     let points: [CGPoint], x: ClosedRange<Double>, top: Double
     var smooth = false, closed = false
@@ -144,20 +147,6 @@ struct LiveNumbers: View {
         }
         .accessibilityElement(children: .combine)
     }
-}
-
-/// A 270° gauge.
-struct ArcGauge: View {
-    let value: Double, maximum: Double, color: Color
-    var body: some View {
-        let f = maximum > 0 ? min(1, max(0, value / maximum)) : 0
-        ZStack {
-            arc(1).stroke(.fill.tertiary, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-            if f > 0.005 { arc(f).stroke(color.gradient, style: StrokeStyle(lineWidth: 14, lineCap: .round)) }
-        }
-        .padding(7).animation(.smooth(duration: 0.4), value: f)
-    }
-    private func arc(_ f: Double) -> some Shape { Circle().trim(from: 0, to: 0.75 * f).rotation(.degrees(135)) }
 }
 
 struct RateLine: View {

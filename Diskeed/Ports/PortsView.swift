@@ -70,10 +70,9 @@ private struct PortTile: View {
     }
     private var summary: String {
         guard port.connected else { return String(localized: "Idle") }
-        if let w = port.activePower { return "\(w.milliWatts / 1000) W" }
-        if port.active.contains("CIO") { return port.thunderboltBits.map(Fmt.bits) ?? PortInfo.transportName("CIO") }
-        if port.active.contains("USB3"), let r = port.usb3Rate { return r }
-        return port.linkText?.components(separatedBy: " · ").first ?? String(localized: "Connected")
+        if let w = port.activePower { return w.wattsText }
+        // The speed says more than the name, which the detail below repeats.
+        return port.link.map { $0.speed ?? $0.name } ?? String(localized: "Connected")
     }
 }
 
@@ -118,8 +117,8 @@ private struct PortDetail: View {
                                     VolumeIcon(volume: v, size: 32)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(v.name);
-                                        Text(verbatim: "\(v.protocolTitle) · \(v.fileSystemName)").font(.callout).foregroundStyle(
-                                            .secondary)
+                                        Text(Fmt.list([v.protocolTitle, v.fileSystemName].filter { !$0.isEmpty })).font(.callout)
+                                            .foregroundStyle(.secondary)
                                     }
                                     Spacer(); Image(systemName: "chevron.right").font(.callout).foregroundStyle(.tertiary)
                                 }
@@ -156,20 +155,25 @@ private struct PortDetail: View {
                 .frame(width: 32, height: 32).background(.fill.tertiary, in: .circle)
             VStack(alignment: .leading, spacing: 1) {
                 Text(d.name).lineLimit(1)
-                Text(
-                    [d.vendor, d.versionText, String(format: "%04X:%04X", d.vendorID, d.productID)].filter { !$0.isEmpty }.joined(
-                        separator: " · ")
-                ).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(Fmt.list([d.vendor, d.versionText, d.idText].compactMap { $0 }.filter { !$0.isEmpty })).font(.callout)
+                    .foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Text(Fmt.bits(d.linkBitsPerSecond)).monospacedDigit().foregroundStyle(d.mayBeDowngraded ? Color.orange : .secondary)
+            // A symbol as well, because a color alone does not reach everyone.
+            if d.mayBeDowngraded {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("Runs slower than the device supports")
+                    .accessibilityLabel("Runs slower than the device supports")
+            }
+            if let bits = d.linkBitsPerSecond {
+                Text(Fmt.bits(bits)).monospacedDigit().foregroundStyle(d.mayBeDowngraded ? Color.orange : .secondary)
+            }
         }
         .padding(.leading, CGFloat(d.depth) * 22).accessibilityElement(children: .combine)
     }
 
     private var power: [(LocalizedStringKey, String)] {
         var r: [(LocalizedStringKey, String)] = []
-        if let w = port.activePower { r.append(("Current", Fmt.list([w.text, "\(w.milliWatts / 1000) W"]))) }
+        if let w = port.activePower { r.append(("Current", Fmt.list([w.text, w.wattsText]))) }
         if !port.powerOptions.isEmpty { r.append(("Charger Supports", Fmt.list(port.powerOptions.map(\.text)))) }
         return r
     }

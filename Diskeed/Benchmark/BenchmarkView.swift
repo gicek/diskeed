@@ -85,7 +85,8 @@ struct BenchmarkView: View {
                     Button("Stop", systemImage: "stop.fill") { b.cancel() }.labelStyle(.titleAndIcon)
                 } else {
                     Button("Start Benchmark", systemImage: "play.fill") { if let v = volume { b.start(v) } }
-                        .labelStyle(.titleAndIcon).buttonStyle(.glassProminent).disabled(volume == nil || model.transfer.isRunning)
+                        .labelStyle(.titleAndIcon).buttonStyle(.glassProminent).disabled(volume == nil || model.isCopying)
+                        .help(model.isCopying ? "Wait until the running copy is finished. It would distort the result." : "Start Benchmark")
                 }
             }
         }

@@ -35,7 +35,7 @@ enum AppPage: Hashable {
     }
     var stored: String {
         switch self {
-        case .section(let s): s.rawValue;
+        case .section(let s): s.rawValue
         case .volume(let v): "volume:" + v
         }
     }

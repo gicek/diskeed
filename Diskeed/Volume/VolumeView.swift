@@ -48,7 +48,9 @@ struct VolumeView: View {
                         HStack {
                             Stat(label: "Sequential Read", value: Fmt.rate(b.seqRead))
                             Stat(label: "Sequential Write", value: Fmt.rate(b.seqWrite))
-                            Stat(label: "Small File Writes", value: String(localized: "\(Int(b.smallFilesPerSecond)) files/s"))
+                            Stat(
+                                label: "Small File Writes",
+                                value: b.smallFilesPerSecond > 0 ? String(localized: "\(Int(b.smallFilesPerSecond)) files/s") : "—")
                         }
                     } else {
                         HStack {
@@ -85,11 +87,11 @@ struct VolumeView: View {
     private var network: NetworkLink? { model.networks[volume.id] }
 
     /// For network volumes, the protocol is also the file system.
-    private var showsProtocol: Bool { !volume.protocolName.isEmpty && volume.protocolTitle != volume.fileSystemName }
+    private var showsProtocol: Bool { !volume.protocolName.isEmpty && volume.protocolName != volume.fileSystemName }
 
     private var subtitle: String {
-        [volume.model, volume.fileSystemName, showsProtocol ? volume.protocolTitle : nil].compactMap { $0 }.filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        Fmt.list(
+            [volume.model, volume.fileSystemName, showsProtocol ? volume.protocolTitle : nil].compactMap { $0 }.filter { !$0.isEmpty })
     }
 
     private var details: [(LocalizedStringKey, String)] {
@@ -97,7 +99,7 @@ struct VolumeView: View {
             ("Mount Point", volume.path), ("File System", volume.fileSystemName),
         ]
         // The block size of a network volume is a transfer size.
-        if volume.kind != .network { r.append(("Cluster Size", Fmt.count(volume.blockSize / 1024) + " KB")) }
+        if volume.kind != .network { r.append(("Cluster Size", Fmt.blockSize(volume.blockSize))) }
         if showsProtocol { r.append(("Protocol", volume.protocolTitle)) }
         if let l = volume.link {
             r.append(("Link Speed", Fmt.list([l.title, Fmt.bits(l.bitsPerSecond)]))); r.append(("Theoretical Limit", Fmt.rate(l.ceiling)))
@@ -213,7 +215,7 @@ private struct LinkChain: View {
     private var nodes: [ChainNode] {
         guard let link = volume.link else { return [] }
         let cable = port?.cable?.bitsPerSecond
-        let cableLimits = cable.map { $0 <= link.bitsPerSecond } ?? false
+        let cableLimits = Diagnosis.linkLimit(volume, port: port) == .cable
         var out: [ChainNode] = []
         func add(_ s: String, _ t: String, _ v: String, _ l: Bool = false) {
             out.append(ChainNode(id: out.count, symbol: s, title: t, value: v, limit: l))

@@ -135,7 +135,7 @@ struct SpaceView: View {
             model.space.open(path)
         } label: {
             HStack(spacing: 12) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 30, height: 30)
+                Image(nsImage: FileIcons.icon(path)).resizable().frame(width: 30, height: 30)
                 Text(name); Spacer()
                 Text((path as NSString).abbreviatingWithTildeInPath).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.callout).foregroundStyle(.tertiary)

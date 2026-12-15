@@ -26,7 +26,7 @@ struct MenuBarPanel: View {
                         Label(v.name, systemImage: volumeSymbol(v)).font(.callout.weight(.medium)).lineLimit(1)
                         Spacer()
                         Text("\(Fmt.bytes(v.available)) available").font(.callout).foregroundStyle(
-                            v.usedFraction > 0.9 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)
+                            v.isNearlyFull ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)
                         ).monospacedDigit()
                     }
                     StorageBar(volume: v, height: 7)

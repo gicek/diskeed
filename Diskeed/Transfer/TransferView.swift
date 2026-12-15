@@ -70,13 +70,14 @@ private struct QueueCard: View {
                             }
                         }
                         HStack {
-                            (transfer.isRunning
-                                ? Text("Starts when the current transfer is finished")
-                                : Text("Paused, because the last transfer did not finish without errors")).font(.callout).foregroundStyle(
-                                    .secondary)
+                            (transfer.isQueueHalted
+                                ? Text("Paused, because the last transfer did not finish without errors")
+                                : Text("Starts when the current transfer is finished")).font(.callout).foregroundStyle(.secondary)
                             Spacer()
                             Button("Clear") { transfer.clearQueue() }
-                            if !transfer.isRunning { Button("Resume") { transfer.startNext() } }
+                            // Stays in place, so that the row does not change its height.
+                            Button("Resume") { transfer.startNext() }.opacity(transfer.isQueueHalted ? 1 : 0)
+                                .disabled(!transfer.isQueueHalted).accessibilityHidden(!transfer.isQueueHalted)
                         }
                     }
                 }
@@ -205,7 +206,7 @@ private struct SetupView: View {
                 HStack {
                     Text("Destination").font(.headline); Spacer()
                 }
-                let quick = model.volumes.filter { !$0.isStartup && !$0.readOnly }
+                let quick = model.volumes.filter(\.isCopyTarget)
                 if let d = t.destination, !quick.contains(where: { $0.path == d.path }) {
                     FileRow(url: d) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                 }
@@ -286,7 +287,7 @@ private struct FileRow<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 32, height: 32)
+            Image(nsImage: FileIcons.icon(url.path)).resizable().frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 Text(url.deletingLastPathComponent().path).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -351,11 +352,7 @@ private struct RunningView: View {
                             note: t.estimate.map { String(localized: "Expected: \(Fmt.duration($0.seconds))") })
                         Stat(
                             label: "Verification",
-                            value: s.verified > 0
-                                ? String(localized: "\(s.verified) identical")
-                                : t.verify
-                                    ? (s.isActive ? String(localized: "Waiting") : String(localized: "Not needed"))
-                                    : String(localized: "Off"),
+                            value: verification(s, on: t.isVerified),
                             note: s.failures.isEmpty ? String(localized: "No errors") : String(localized: "\(s.failures.count) failed"))
                     }
                 }
@@ -368,6 +365,18 @@ private struct RunningView: View {
                         f + "\n" + String(localized: "Files that are already copied are kept. Retry skips them."))
                 ])
             }
+            if s.samples.count > 2 {
+                PageSection(
+                    "Speed over Time", detail: ceiling.map { String(localized: "\($0.title): theoretical limit \(Fmt.rate($0.ceiling))") }
+                ) { Card { SpeedChart(samples: s.samples, estimate: t.estimate) } }
+            }
+            if !t.findings.isEmpty { PageSection("Speed Diagnosis") { FindingList(findings: t.findings) } }
+            if !s.isActive, !cloned, let p = t.plan, s.bucketSeconds.reduce(0, +) > 0, s.skipped == 0 {
+                PageSection("How File Sizes Affect the Speed") {
+                    Card(padding: 20) { StructureChart(histogram: p.histogram, seconds: s.bucketSeconds, predicted: false) }
+                }
+            }
+            // Below everything else, because the list grows during the copy and must not push the charts down.
             if !s.failures.isEmpty {
                 PageSection("\(s.failures.count) files failed") {
                     Card {
@@ -378,17 +387,6 @@ private struct RunningView: View {
                             if s.failures.count > 50 { Text("\(s.failures.count - 50) more").font(.callout).foregroundStyle(.tertiary) }
                         }
                     }
-                }
-            }
-            if s.samples.count > 2 {
-                PageSection(
-                    "Speed over Time", detail: ceiling.map { String(localized: "\($0.title): theoretical limit \(Fmt.rate($0.ceiling))") }
-                ) { Card { SpeedChart(samples: s.samples, estimate: t.estimate) } }
-            }
-            if !t.findings.isEmpty { PageSection("Speed Diagnosis") { FindingList(findings: t.findings) } }
-            if !s.isActive, !cloned, let p = t.plan, s.bucketSeconds.reduce(0, +) > 0, s.skipped == 0 {
-                PageSection("How File Sizes Affect the Speed") {
-                    Card(padding: 20) { StructureChart(histogram: p.histogram, seconds: s.bucketSeconds, predicted: false) }
                 }
             }
             if s.metadataWarnings > 0, !s.isActive {
@@ -402,6 +400,14 @@ private struct RunningView: View {
                 ])
             }
         }
+    }
+
+    private func verification(_ s: TransferStatus, on: Bool) -> String {
+        guard on else { return String(localized: "Off") }
+        if s.verified > 0 { return String(localized: "\(s.verified) identical") }
+        if s.isActive { return String(localized: "Waiting") }
+        // Nothing was written, for example because every file was already there.
+        return s.phase == .finished ? String(localized: "Not needed") : "—"
     }
 
     private var phaseColor: Color {

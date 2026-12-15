@@ -29,10 +29,6 @@ struct ProcessRow: View {
         }
         .help(process.path)
     }
-    private var name: String {
-        guard let a = process.appPath else { return process.name }
-        let n = FileManager.default.displayName(atPath: a)
-        return n.hasSuffix(".app") ? String(n.dropLast(4)) : n
-    }
-    private var icon: NSImage { NSWorkspace.shared.icon(forFile: process.appPath ?? (process.path.isEmpty ? "/bin/ls" : process.path)) }
+    private var name: String { process.appPath.map(FileIcons.appName) ?? process.name }
+    private var icon: NSImage { FileIcons.icon(process.appPath ?? (process.path.isEmpty ? "/bin/ls" : process.path)) }
 }

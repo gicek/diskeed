@@ -7,7 +7,10 @@ final class TransferModel {
     var sources: [URL] = []
     var destination: URL?
     var policy = ConflictPolicy.smart
-    var verify = UserDefaults.standard.bool(forKey: SettingKey.verify)
+    /// Starts from the setting for every new transfer.
+    var verify = TransferModel.verifiesByDefault
+    /// Whether the copy on screen is verified. The option above may already belong to the next one.
+    private(set) var isVerified = false
     private(set) var plan: CopyPlan?
     private(set) var isPlanning = false
     private(set) var status: TransferStatus?
@@ -17,17 +20,22 @@ final class TransferModel {
 
     /// Copies requested from Finder that have not started yet.
     private(set) var queue: [CopyRequest] = []
-    @ObservationIgnored private var autoStart = false
+    private var autoStart = false
     /// The question about metadata is open. Until it is answered, no other copy may take the place of this one.
-    @ObservationIgnored private var isAsking = false
+    private var isAsking = false
 
     @ObservationIgnored private var engine: CopyEngine?
+    /// Cancelled before the engine was ready.
+    @ObservationIgnored private var cancelsAtStart = false
     /// Folders created by the last unfinished copy. A retry with the same sources and destination finishes them.
     @ObservationIgnored private var unfinished: (sources: [String], destination: String, folders: Set<String>)?
     @ObservationIgnored private var planToken = Locked(0)
-    @ObservationIgnored private var poll: Task<Void, Never>?
+
+    private static var verifiesByDefault: Bool { UserDefaults.standard.bool(forKey: SettingKey.verify) }
 
     var isRunning: Bool { status?.isActive == true }
+    /// The queue waits for the user, because the last copy did not finish without errors.
+    var isQueueHalted: Bool { !queue.isEmpty && !isRunning && !autoStart && !isAsking }
     var fraction: Double { status?.fraction(estimate) ?? 0 }
     var remaining: Double? { status?.remaining(estimate) }
 
@@ -49,7 +57,7 @@ final class TransferModel {
 
     /// Adds a copy to the queue. It starts right away when nothing else is running.
     func enqueue(_ paths: [String], to dest: String) {
-        let halted = !queue.isEmpty && !isRunning && !autoStart && !isAsking
+        let halted = isQueueHalted
         queue.append(CopyRequest(sources: paths, destination: dest))
         if !halted { startNext() }
     }
@@ -118,16 +126,27 @@ final class TransferModel {
     private func run(_ plan: CopyPlan, omitsMetadata: Bool) {
         updateEstimate()
         let resuming = unfinished.flatMap { $0.sources == plan.sources && $0.destination == plan.destination ? $0.folders : nil } ?? []
-        let e = CopyEngine(
-            plan: plan, policy: policy, verify: verify,
-            metadataFiles: !omitsMetadata, resuming: resuming)
-        unfinished = nil
-        engine = e; status = e.status; findings = []
-        Thread.detachNewThread { e.run() }
-        poll = Task { [weak self] in
-            while !Task.isCancelled {
+        let policy = policy, verify = verify
+        unfinished = nil; engine = nil; cancelsAtStart = false; isVerified = verify; findings = []
+        var first = TransferStatus()
+        first.phase = .preparing
+        status = first
+        // The engine asks the destination what it supports, and a server may take its time to answer.
+        Thread.detachNewThread {
+            let e = CopyEngine(plan: plan, policy: policy, verify: verify, metadataFiles: !omitsMetadata, resuming: resuming)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.engine = e
+                    if self.cancelsAtStart { e.cancel() }
+                }
+            }
+            e.run()
+        }
+        Task { [weak self] in
+            while true {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self else { return }
+                guard let e = self.engine else { continue }
                 self.update(e.status)
                 if !self.isRunning { self.finished(); return }
             }
@@ -158,9 +177,11 @@ final class TransferModel {
     }
 
     func togglePause() { if let e = engine { e.setPaused(!e.status.paused); status = e.status } }
-    func cancel() { engine?.cancel() }
+    func cancel() { if let engine { engine.cancel() } else if isRunning { cancelsAtStart = true } }
     func reset() {
-        guard !isRunning else { return }; unfinished = nil; status = nil; findings = []; sources = []; plan = nil; estimate = nil
+        guard !isRunning else { return }
+        unfinished = nil; status = nil; findings = []; sources = []; plan = nil; estimate = nil
+        verify = Self.verifiesByDefault
     }
     /// Runs the same copy again. Finished files are skipped.
     func retry() { guard !isRunning else { return }; status = nil; findings = []; replan() }

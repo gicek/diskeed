@@ -1,24 +1,45 @@
 import DiskeedCore
 import SwiftUI
 
+/// Icons and app names by path. Asking the system for them reads from the disk, which a view must not do on every update.
+@MainActor
+enum FileIcons {
+    private static var icons: [String: NSImage] = [:]
+    private static var names: [String: String] = [:]
+
+    static func icon(_ path: String) -> NSImage {
+        if let i = icons[path] { return i }
+        if icons.count >= 500 { icons = [:] }
+        let i = NSWorkspace.shared.icon(forFile: path)
+        icons[path] = i
+        return i
+    }
+
+    /// The name of an app as Finder shows it.
+    static func appName(_ path: String) -> String {
+        if let n = names[path] { return n }
+        if names.count >= 500 { names = [:] }
+        let shown = FileManager.default.displayName(atPath: path)
+        let n = shown.hasSuffix(".app") ? String(shown.dropLast(4)) : shown
+        names[path] = n
+        return n
+    }
+
+    /// Another disk may take the place of an ejected one, with the same path.
+    static func reset() { icons = [:]; names = [:] }
+}
+
 struct VolumeIcon: View {
     let volume: VolumeInfo; var size: CGFloat = 48
     var body: some View {
-        Image(nsImage: NSWorkspace.shared.icon(forFile: volume.path)).resizable().interpolation(.high).frame(width: size, height: size)
+        Image(nsImage: FileIcons.icon(volume.path)).resizable().interpolation(.high).frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
 
 extension VolumeInfo {
     var canEject: Bool { (kind == .external || kind == .network || kind == .diskImage) && !isStartup }
-    var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
-    var capacityColor: Color { usedFraction > 0.9 ? .orange : .accentColor }
-    var connectionText: String {
-        let l = link.map { "\($0.title) · \(Fmt.bits($0.bitsPerSecond))" }
-        return l
-            ?? (kind == .internalDisk
-                ? String(localized: "Built-in") : kind == .network ? String(localized: "Network · \(protocolTitle)") : protocolTitle)
-    }
+    var capacityColor: Color { isNearlyFull ? .orange : .accentColor }
 }
 
 struct VolumeActions: View {

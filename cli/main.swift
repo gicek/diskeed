@@ -76,11 +76,12 @@ struct Command {
             print("    protocols: \(list(p.active.map(PortInfo.transportName))) of \(list(p.supported.map(PortInfo.transportName)))")
             if let bits = p.thunderboltMaxBits { print("    Thunderbolt limit: \(Fmt.bits(bits))") }
             if let c = p.cable { print("    cable: \(c.speedText) \(c.watts.map { "\($0) W" } ?? "")") }
-            if let w = p.activePower { print("    power: \(w.text) = \(w.milliWatts / 1000) W") }
+            if let w = p.activePower { print("    power: \(w.text) = \(w.wattsText)") }
             if !p.powerOptions.isEmpty { print("    charger: \(list(p.powerOptions.map(\.text)))") }
             for d in p.devices {
                 let indent = String(repeating: "  ", count: d.depth)
-                print("    \(indent)└ \(d.name) \(Fmt.bits(d.linkBitsPerSecond)) \(d.versionText)\(d.isStorage ? " [storage]" : "")")
+                let facts = [d.linkBitsPerSecond.map(Fmt.bits), d.versionText, d.isStorage ? "[storage]" : nil].compactMap { $0 }
+                print("    \(indent)└ \(([d.name] + facts).joined(separator: " "))")
             }
             show(Diagnosis.port(p))
         }
@@ -202,9 +203,15 @@ struct Command {
         }
 
         let policy: ConflictPolicy = options.contains("--overwrite") ? .overwrite : options.contains("--skip") ? .skip : .smart
-        let s = CopyEngine(
-            plan: plan, policy: policy, verify: options.contains("--verify"), metadataFiles: !options.contains("--no-metadata-files")
-        ).run()
+        let engine = CopyEngine(
+            plan: plan, policy: policy, verify: options.contains("--verify"), metadataFiles: !options.contains("--no-metadata-files"))
+        // Ctrl-C ends the copy in order: unfinished temporary files are removed and the result is still printed.
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupt.setEventHandler { engine.cancel() }
+        interrupt.resume()
+        let s = engine.run()
+        interrupt.cancel()
         print("\(s.phase.title): \(Fmt.bytes(s.written)) written in \(seconds(s.copyElapsed)), average \(Fmt.rate(s.averageRate))")
         print(
             "  \(s.skipped) skipped, \(s.cloned) cloned, \(s.copiedOnServer) copied by the server, \(s.verified) verified, \(s.failures.count) failed, \(s.metadataWarnings) with incomplete metadata"

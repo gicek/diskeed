@@ -29,6 +29,8 @@ final class BreakdownModel {
     /// The volume being analyzed.
     private(set) var running: String?
     @ObservationIgnored private var job: FolderInfo?
+    /// The user asked for this count, so it is not background work.
+    @ObservationIgnored private var isRequested = false
     @ObservationIgnored private var tried: [String: Date] = [:]
 
     private func key(_ v: VolumeInfo) -> String { v.uuid ?? v.path }
@@ -41,29 +43,33 @@ final class BreakdownModel {
         return KindShare.all(kinds, used: v.used, isStartup: v.isStartup)
     }
 
-    /// Called regularly. Gives way to copies and benchmarks, and counts again after a notable change or a day.
-    func consider(_ volumes: [VolumeInfo], busy: Bool) {
-        if busy { cancel(); return }
-        guard running == nil, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+    /// Background counts give way to copies and benchmarks. A count that the user started goes on.
+    func yield() { if !isRequested { cancel() } }
+
+    /// Called regularly while nothing else uses the disks. `BreakdownPolicy` decides what is worth counting again.
+    func consider(_ volumes: [VolumeInfo]) {
+        guard running == nil else { return }
+        let granted = FullDiskAccess.isGranted, lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         for v in volumes where v.kind == .internalDisk || v.kind == .external {
             let k = key(v)
-            if let t = tried[k], -t.timeIntervalSinceNow < 1800 { continue }
-            // Count once more after access was granted, to include what could not be read before.
-            if let s = saved[k], s.full == true || !FullDiskAccess.isGranted, abs(s.used - v.used) < max(5_000_000_000, v.total / 100),
-                -s.date.timeIntervalSinceNow < 86400
-            {
-                continue
+            let last = saved[k].map {
+                BreakdownPolicy.Count(used: $0.used, age: -$0.date.timeIntervalSinceNow, complete: $0.full == true)
             }
+            guard
+                BreakdownPolicy.shouldCount(
+                    used: v.used, total: v.total, last: last, sinceLastTry: tried[k].map { -$0.timeIntervalSinceNow },
+                    canReadAll: granted, lowPower: lowPower)
+            else { continue }
             // Without access, scanning the startup disk would show a series of permission prompts.
-            if v.isStartup, !FullDiskAccess.isGranted { continue }
-            start(v); return
+            if v.isStartup, !granted { continue }
+            start(v, requested: false); return
         }
     }
 
-    func start(_ v: VolumeInfo) {
+    func start(_ v: VolumeInfo, requested: Bool = true) {
         cancel()
         let k = key(v), j = FolderInfo(paths: [v.path], volume: true)
-        tried[k] = Date(); running = v.id; job = j
+        tried[k] = Date(); running = v.id; job = j; isRequested = requested
         let full = FullDiskAccess.isGranted
         Thread.detachNewThread {
             j.run(threads: 4, background: true)
@@ -83,6 +89,7 @@ final class BreakdownModel {
     func cancel(path: String? = nil) {
         guard let r = running, path == nil || path == r else { return }
         job?.cancel(); job = nil; running = nil
+        // An interrupted count is taken up again as soon as the disks are free.
         tried = [:]
     }
 }

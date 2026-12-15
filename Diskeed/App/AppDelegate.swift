@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Give the background threads time to remove their temporary files.
             Task { @MainActor in
                 for _ in 0..<100 where m.transfer.isRunning || m.bench.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                m.space.save()
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
             return .terminateLater

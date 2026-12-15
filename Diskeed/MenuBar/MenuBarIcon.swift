@@ -22,13 +22,6 @@ enum MenuBarIcon {
     private static let labelWidth = max(width(readLabel, label), width(writeLabel, label)) + 3
     private static let textWidth = labelWidth + ["888 MB/s", "88.8 GB/s"].map { width($0, number) }.max()!
 
-    /// Always at least MB/s, so the unit does not flip between KB and MB.
-    static func rate(_ v: Double) -> String {
-        let m = max(0, v) / 1e6
-        if m >= 999.5 { return String(format: "%.1f GB/s", m / 1000) }
-        return m < 0.05 ? "0 MB/s" : String(format: m < 9.95 ? "%.1f MB/s" : "%.0f MB/s", m)
-    }
-
     /// wide: system throughput is shown as well, so a transfer takes the same width and nothing moves on a switch.
     static func image(_ c: MenuBarContent, wide: Bool = false) -> NSImage {
         let w: CGFloat =
@@ -41,11 +34,11 @@ enum MenuBarIcon {
             switch c {
             case .icon: gauge()
             case .disk(let r, let w):
-                gauge(); line(readLabel, rate(r), top: true); line(writeLabel, rate(w), top: false)
+                gauge(); line(readLabel, Fmt.steadyRate(r), top: true); line(writeLabel, Fmt.steadyRate(w), top: false)
             case .transfer(let f, let r, let paused):
                 ring(f, paused: paused)
-                line(nil, "\(Int(min(1, max(0, f)) * 100))%", top: true);
-                line(nil, paused ? String(localized: "Paused") : rate(r), top: false)
+                line(nil, Fmt.percent(min(1, max(0, f))), top: true)
+                line(nil, paused ? String(localized: "Paused") : Fmt.steadyRate(r), top: false)
             }
             return true
         }
@@ -110,9 +103,9 @@ struct MenuBarLabel: View {
     private func text(_ c: MenuBarContent) -> String {
         switch c {
         case .icon: "Diskeed"
-        case .disk(let r, let w): String(localized: "Diskeed, reading \(MenuBarIcon.rate(r)), writing \(MenuBarIcon.rate(w))")
+        case .disk(let r, let w): String(localized: "Diskeed, reading \(Fmt.rate(r)), writing \(Fmt.rate(w))")
         case .transfer(let f, let r, let p):
-            String(localized: "Diskeed, transfer \(Fmt.percent(f)), \(p ? String(localized: "Paused") : MenuBarIcon.rate(r))")
+            String(localized: "Diskeed, transfer \(Fmt.percent(f)), \(p ? String(localized: "Paused") : Fmt.rate(r))")
         }
     }
 }
