@@ -18,6 +18,9 @@ public struct DirEntry: Sendable {
 /// Opens one directory at a time and closes it once it is read. See Space in docs/ARCHITECTURE.md for the reason.
 final class BulkReader {
     private var buffer = AlignedBuffer(256 * 1024)
+    /// The device of the directory that was listed last. It differs from that of the entry in the parent folder if another
+    /// volume is mounted there.
+    private(set) var device: Int32?
 
     func list(_ path: String) throws -> [DirEntry] {
         do { return try bulk(path) } catch let e as POSIXFailure {
@@ -36,6 +39,8 @@ final class BulkReader {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw POSIXFailure("The folder could not be opened") }
         defer { close(fd) }
+        var st = stat()
+        device = fstat(fd, &st) == 0 ? st.st_dev : nil
         var al = attrlist()
         al.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
         al.commonattr =
@@ -52,8 +57,13 @@ final class BulkReader {
             // Let the array grow by itself. Reserving the exact size for each batch copies it every time, and the freed blocks
             // of a folder with 100,000 items add up to more than 1 GB.
             var rec = UnsafeRawPointer(buffer.ptr)
+            let end = rec + buffer.size
             for _ in 0..<n {
+                guard rec + 4 <= end else { throw POSIXFailure("The folder could not be read", code: EIO) }
                 let len = Int(rec.loadUnaligned(as: UInt32.self))
+                guard len >= 4, rec + len <= end else { throw POSIXFailure("The folder could not be read", code: EIO) }
+                // An entry without the common attributes cannot be read and is left out.
+                if len < Self.commonSize { rec += len; continue }
                 let returned = (rec + 4).loadUnaligned(as: attribute_set_t.self)
                 var p = rec + 4 + MemoryLayout<attribute_set_t>.size
                 func take<T>(_ t: T.Type) -> T {
@@ -65,10 +75,15 @@ final class BulkReader {
                 let ref = take(attrreference_t.self)
                 let dev = take(Int32.self), type = take(UInt32.self)
                 let mt = take(timespec.self), flags = take(UInt32.self), fid = take(UInt64.self)
-                let links = take(UInt32.self), total = take(Int64.self), alloc = take(Int64.self), data = take(Int64.self)
+                // Folders come without the attributes of files.
+                let isFile = len >= Self.commonSize + Self.fileSize
+                let links = isFile ? take(UInt32.self) : 1, total = isFile ? take(Int64.self) : 0
+                let alloc = isFile ? take(Int64.self) : 0, data = isFile ? take(Int64.self) : 0
                 // The total includes the resource fork, but `stat` and a copy of the data do not.
                 let hasDataLength = returned.fileattr & attrgroup_t(ATTR_FILE_DATALENGTH) != 0
-                let name = String(cString: (nameBase + Int(ref.attr_dataoffset)).assumingMemoryBound(to: CChar.self))
+                let nameStart = nameBase + Int(ref.attr_dataoffset)
+                guard nameStart >= rec, nameStart + Int(ref.attr_length) <= rec + len else { rec += len; continue }
+                let name = String(cString: nameStart.assumingMemoryBound(to: CChar.self))
                 if err == 0 {
                     let kind: DirEntry.Kind =
                         type == VREG.rawValue
@@ -88,9 +103,17 @@ final class BulkReader {
         }
     }
 
+    /// The length, the returned attributes, the error and the fixed part of the common attributes that `bulk` asks for.
+    private static let commonSize =
+        4 + MemoryLayout<attribute_set_t>.size + 4 + MemoryLayout<attrreference_t>.size + 4 + 4 + MemoryLayout<timespec>.size + 4 + 8
+    /// The attributes of files that `bulk` asks for.
+    private static let fileSize = 4 + 8 + 8 + 8
+
     private func fallback(_ path: String) throws -> [DirEntry] {
         guard let d = opendir(path) else { throw POSIXFailure("The folder could not be opened") }
         defer { closedir(d) }
+        var st = stat()
+        device = fstat(dirfd(d), &st) == 0 ? st.st_dev : nil
         var out: [DirEntry] = []
         while let e = readdir(d) {
             let name = withUnsafePointer(to: &e.pointee.d_name) {

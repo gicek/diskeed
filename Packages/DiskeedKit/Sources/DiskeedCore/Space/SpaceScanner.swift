@@ -51,6 +51,12 @@ public final class SpaceScanner: @unchecked Sendable {
     private var big: [Int32: [BigFile]] = [:]
     /// Inode of a hard link and the directory that counts it.
     private var links: [UInt64: Int32] = [:]
+    /// The inodes that a directory counts, to give them up when they leave it.
+    private var owned: [Int32: [UInt64]] = [:]
+    /// A directory that has a hard link but does not count it. It takes over when the counting one loses its link.
+    private var waiting: [UInt64: Int32] = [:]
+    /// Directories that have to be read again, because a hard link they hold is no longer counted elsewhere.
+    private var reclaims: [Int32] = []
     private var current = ""
     private var directoryCount = 0, deniedCount = 0
     /// The index covers the whole folder. Only then it can be saved.
@@ -59,11 +65,20 @@ public final class SpaceScanner: @unchecked Sendable {
 
     private let stream = Locked<EventStream?>(nil)
     private let eventQueue = DispatchQueue(label: "diskeed.fsevents", qos: .utility)
+    // These three are only used on `eventQueue`.
     private var held: [EventStream.Event] = []
     private var ready = false
+    /// The events up to this one are in the index.
     private var lastEvent: UInt64 = 0
+    /// Earlier events are still arriving after `load`. Until they are in the index, it must not be saved.
+    private var catchingUp = false
+    private let changeHandler = Locked<(@Sendable () -> Void)?>(nil)
     /// Called on a background thread after the content changed.
-    public var onChange: (@Sendable () -> Void)?
+    public var onChange: (@Sendable () -> Void)? {
+        get { changeHandler.current }
+        set { changeHandler.withLock { $0 = newValue } }
+    }
+    private let saving = NSLock()
 
     /// caches: the folder for saved scans, by default in the data folder of the app.
     public init?(root: String, caches: URL = AppFiles.directory.appendingPathComponent("scans", isDirectory: true)) {
@@ -72,6 +87,14 @@ public final class SpaceScanner: @unchecked Sendable {
         self.root = String(cBuffer: buf)
         device = e.device
         cacheURL = Self.cacheURL(self.root, in: caches)
+    }
+
+    /// The entries of a directory of this volume. Nil if it cannot be read.
+    ///
+    /// Another volume mounted at the path counts as empty. Its entry in the parent folder looks like a folder of this volume.
+    private func list(_ path: String, _ reader: BulkReader) -> [DirEntry]? {
+        guard let list = try? reader.list(path) else { return nil }
+        return reader.device == device ? list : []
     }
 
     public func cancel() { walk.cancel() }
@@ -90,12 +113,13 @@ public final class SpaceScanner: @unchecked Sendable {
     public func scan(threads: Int = 8) -> Bool {
         startWatching(since: UInt64(kFSEventStreamEventIdSinceNow))
         lock.lock()
-        nodes = ChunkedArray(); nodes.append(Node(name: root, parent: -1)); big = [:]; links = [:]
+        nodes = ChunkedArray(); nodes.append(Node(name: root, parent: -1)); big = [:]; links = [:]; owned = [:]; waiting = [:]
+        reclaims = []
         directoryCount = 0; deniedCount = 0; started = now(); finishedIn = 0
         lock.unlock()
         let ok = walk.run([(0, root)], threads: threads) { [self] job, reader in
             lock.withLock { current = job.1 }
-            let list = try? reader.list(job.1)
+            let list = list(job.1, reader)
             return lock.withLock { apply(list, job.0, job.1) }
         }
         lock.lock()
@@ -124,7 +148,7 @@ public final class SpaceScanner: @unchecked Sendable {
             }
             files += 1
             if e.links > 1 {
-                if let owner = links[e.fileID], owner != id, !nodes[Int(owner)].dead { continue }
+                if let owner = links[e.fileID], owner != id, !nodes[Int(owner)].dead { waiting[e.fileID] = id; continue }
                 // Several hard links in one directory count once as well.
                 if seen.contains(e.fileID) { continue }
                 seen.insert(e.fileID); links[e.fileID] = id
@@ -132,6 +156,8 @@ public final class SpaceScanner: @unchecked Sendable {
             alloc += e.allocated; logical += e.logical
             if e.allocated >= Self.bigFileLimit { bigs.append(BigFile(name: e.name, allocated: e.allocated, logical: e.logical)) }
         }
+        for inode in owned[id] ?? [] where !seen.contains(inode) { giveUp(inode, id) }
+        owned[id] = seen.isEmpty ? nil : Array(seen)
         seen.removeAll(keepingCapacity: true)
         big[id] = bigs.isEmpty ? nil : bigs
 
@@ -155,7 +181,16 @@ public final class SpaceScanner: @unchecked Sendable {
     }
     private var seen = Set<UInt64>()
 
-    private func children(_ id: Int32) -> [Int32] {
+    /// A directory no longer has the hard link that it counted. Another directory that has one is read again and takes over.
+    private func giveUp(_ inode: UInt64, _ id: Int32) {
+        guard links[inode] == id else { return }
+        links[inode] = nil
+        if let other = waiting.removeValue(forKey: inode), other != id, !nodes[Int(other)].dead { reclaims.append(other) }
+    }
+
+    private func children(_ id: Int32) -> [Int32] { Self.children(id, in: nodes) }
+
+    private static func children(_ id: Int32, in nodes: ChunkedArray<Node>) -> [Int32] {
         var out: [Int32] = [], c = nodes[Int(id)].firstChild
         while c >= 0 { out.append(c); c = nodes[Int(c)].next }
         return out
@@ -184,6 +219,7 @@ public final class SpaceScanner: @unchecked Sendable {
             if nodes[Int(x)].denied { deniedCount -= 1 }
             nodes[Int(x)] = Node(name: "", parent: -1, dead: true)
             big[x] = nil
+            for inode in owned.removeValue(forKey: x) ?? [] { giveUp(inode, x) }
             directoryCount -= 1
         }
     }
@@ -259,8 +295,10 @@ public final class SpaceScanner: @unchecked Sendable {
 
     private func startWatching(since: UInt64) {
         stopWatching()
+        let fromNow = since == UInt64(kFSEventStreamEventIdSinceNow)
         eventQueue.sync {
-            held = []; ready = false; lastEvent = FSEventsGetCurrentEventId()
+            held = []; ready = false; catchingUp = !fromNow
+            lastEvent = fromNow ? FSEventsGetCurrentEventId() : since
         }
         let new = EventStream(
             [DataVolume.display(root)], since: since, latency: 1, flags: kFSEventStreamCreateFlagWatchRoot, queue: eventQueue
@@ -278,7 +316,6 @@ public final class SpaceScanner: @unchecked Sendable {
     }
 
     private func received(_ events: [EventStream.Event]) {
-        lastEvent = max(lastEvent, events.last?.id ?? 0)
         if ready { handle(events) } else { held.append(contentsOf: events) }
     }
 
@@ -289,6 +326,11 @@ public final class SpaceScanner: @unchecked Sendable {
     }
 
     private func handle(_ events: [EventStream.Event]) {
+        defer {
+            // Only now are these events in the index.
+            lastEvent = max(lastEvent, events.last?.id ?? 0)
+            if events.contains(where: { $0.has(kFSEventStreamEventFlagHistoryDone) }) { catchingUp = false }
+        }
         var paths: [String: Bool] = [:]
         for e in events where !e.has(kFSEventStreamEventFlagHistoryDone) {
             var p = e.path.count > 1 && e.path.hasSuffix("/") ? String(e.path.dropLast()) : e.path
@@ -300,7 +342,7 @@ public final class SpaceScanner: @unchecked Sendable {
         let reader = BulkReader()
         // Parents first, since a new subtree is scanned as a whole.
         for (p, deep) in paths.sorted(by: { $0.key.count < $1.key.count }) { refresh(p, deep: deep, reader) }
-        onChange?()
+        changeHandler.current?()
     }
 
     private func refresh(_ path: String, deep: Bool, _ reader: BulkReader) {
@@ -318,10 +360,14 @@ public final class SpaceScanner: @unchecked Sendable {
             }
             var st = stat()
             if lstat(p, &st) != 0, errno == ENOENT {
-                lock.lock(); if id > 0, !nodes[Int(id)].dead { remove(id) }; lock.unlock()
+                lock.lock()
+                if id > 0, !nodes[Int(id)].dead { remove(id) }
+                pending.append(contentsOf: reclaims.filter { !nodes[Int($0)].dead }.map { ($0, self.path($0)) })
+                reclaims = []
+                lock.unlock()
                 continue
             }
-            let list = try? reader.list(p)
+            let list = list(p, reader)
             lock.lock()
             let alive = !nodes[Int(id)].dead
             let more = alive ? apply(list, id, p) : []
@@ -331,6 +377,8 @@ public final class SpaceScanner: @unchecked Sendable {
                     contentsOf: children(id).filter { !known.contains($0) }
                         .map { ($0, p + "/" + nodes[Int($0)].name) })
             }
+            pending.append(contentsOf: reclaims.filter { !nodes[Int($0)].dead }.map { ($0, self.path($0)) })
+            reclaims = []
             lock.unlock()
             pending.append(contentsOf: more)
         }
@@ -338,10 +386,10 @@ public final class SpaceScanner: @unchecked Sendable {
 
     // MARK: Saved scans
 
-    private static let magic: UInt64 = 0x4653_5045_4430_3031
+    /// "DISKEED2". Another value marks a file of another format, which is ignored.
+    private static let magic: UInt64 = 0x4449_534B_4545_4432
 
     private static func cacheURL(_ root: String, in dir: URL) -> URL {
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var h: UInt64 = 0xcbf29ce484222325
         for b in root.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
         return dir.appendingPathComponent(String(h, radix: 16) + ".scan")
@@ -354,9 +402,19 @@ public final class SpaceScanner: @unchecked Sendable {
     /// Saves the index together with the last event ID, so that `load` can catch up from there. Returns whether it was saved.
     @discardableResult
     public func save() -> Bool {
+        // One at a time, since all of them write the same file.
+        saving.lock(); defer { saving.unlock() }
         guard let uuid = eventsUUID() else { return false }
-        let event = eventQueue.sync { ready ? lastEvent : 0 }
+        // Waits for the events that are being handled, so the index and the event ID belong together.
+        let event = eventQueue.sync { ready && !catchingUp ? lastEvent : 0 }
         guard event > 0 else { return false }
+        // Queries go on while the copy is written. Only what changes meanwhile is copied in memory.
+        lock.lock()
+        let complete = isComplete, nodes = nodes, big = big, links = links, waiting = waiting, took = finishedIn
+        lock.unlock()
+        guard complete else { return false }
+
+        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Written in parts, because the data of a whole disk would need a large buffer.
         let part = cacheURL.appendingPathExtension("part")
         guard FileManager.default.createFile(atPath: part.path, contents: nil), let file = try? FileHandle(forWritingTo: part) else {
@@ -370,14 +428,12 @@ public final class SpaceScanner: @unchecked Sendable {
         }
         func put<T>(_ v: T) { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
         func put(_ s: String) { let u = Array(s.utf8); put(UInt32(u.count)); d.append(contentsOf: u) }
-        lock.lock()
-        guard isComplete else { lock.unlock(); try? file.close(); return false }
-        put(Self.magic); put(root); put(uuid); put(event); put(finishedIn)
+        put(Self.magic); put(root); put(uuid); put(event); put(took)
         // Number the nodes in preorder and leave out deleted ones.
         var order: [Int32] = [], map = [Int32](repeating: -1, count: nodes.count), pending: [Int32] = [0]
         while let x = pending.popLast() {
             map[Int(x)] = Int32(order.count); order.append(x)
-            pending.append(contentsOf: children(x))
+            pending.append(contentsOf: Self.children(x, in: nodes))
         }
         put(UInt32(order.count))
         for x in order {
@@ -388,13 +444,14 @@ public final class SpaceScanner: @unchecked Sendable {
             for f in b { put(f.name); put(f.allocated); put(f.logical) }
             if d.count > 1 << 18 { flush() }
         }
-        let live = links.filter { map[Int($0.value)] >= 0 }
-        put(UInt32(live.count))
-        for (k, v) in live {
-            put(k); put(map[Int(v)])
-            if d.count > 1 << 18 { flush() }
+        for table in [links, waiting] {
+            let live = table.filter { map[Int($0.value)] >= 0 }
+            put(UInt32(live.count))
+            for (k, v) in live {
+                put(k); put(map[Int(v)])
+                if d.count > 1 << 18 { flush() }
+            }
         }
-        lock.unlock()
         flush()
         guard written, (try? file.close()) != nil else { return false }
         return rename(part.path, cacheURL.path) == 0
@@ -421,7 +478,7 @@ public final class SpaceScanner: @unchecked Sendable {
             event = get(UInt64.self, 0)
             let took = get(Double.self, 0)
             let count = Int(get(UInt32.self, 0))
-            var ns = ChunkedArray<Node>(), bg: [Int32: [BigFile]] = [:], lk: [UInt64: Int32] = [:]
+            var ns = ChunkedArray<Node>(), bg: [Int32: [BigFile]] = [:]
             for i in 0..<count {
                 if bad { return false }
                 var n = Node(name: str(), parent: get(Int32.self, -1))
@@ -437,13 +494,19 @@ public final class SpaceScanner: @unchecked Sendable {
                     bg[Int32(i), default: []].append(BigFile(name: str(), allocated: get(Int64.self, 0), logical: get(Int64.self, 0)))
                 }
             }
-            for _ in 0..<Int(get(UInt32.self, 0)) {
-                if bad { return false }
-                let k = get(UInt64.self, 0), v = get(Int32.self, 0)
-                guard v >= 0, Int(v) < ns.count else { return false }
-                lk[k] = v
+            // The directories that count hard links, and those that wait for one.
+            var tables: [[UInt64: Int32]] = [[:], [:]]
+            for t in 0..<2 {
+                for _ in 0..<Int(get(UInt32.self, 0)) {
+                    if bad { return false }
+                    let k = get(UInt64.self, 0), v = get(Int32.self, 0)
+                    guard v >= 0, Int(v) < ns.count else { return false }
+                    tables[t][k] = v
+                }
             }
-            guard !bad, !ns.isEmpty else { return false }
+            guard !bad, !ns.isEmpty, off == raw.count else { return false }
+            var own: [Int32: [UInt64]] = [:]
+            for (inode, id) in tables[0] { own[id, default: []].append(inode) }
             var unreadable = ns[0].denied ? 1 : 0
             for i in stride(from: ns.count - 1, to: 0, by: -1) {
                 if ns[i].denied { unreadable += 1 }
@@ -451,7 +514,8 @@ public final class SpaceScanner: @unchecked Sendable {
                 ns[p].alloc += ns[i].alloc; ns[p].logical += ns[i].logical; ns[p].files += ns[i].files
             }
             lock.lock()
-            nodes = ns; big = bg; links = lk; finishedIn = max(took, 0.001); isComplete = true
+            nodes = ns; big = bg; links = tables[0]; waiting = tables[1]; owned = own; reclaims = []
+            finishedIn = max(took, 0.001); isComplete = true
             directoryCount = ns.count - 1; deniedCount = unreadable
             lock.unlock()
             return true

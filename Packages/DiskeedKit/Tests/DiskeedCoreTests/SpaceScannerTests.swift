@@ -38,12 +38,98 @@ final class SpaceScannerTests: DiskTestCase {
     func testCorruptCacheIsRejected() throws {
         try write("src/a", 10)
         let s = scanner(), url = s.cacheURL
-        XCTAssertTrue(s.scan()); usleep(1_500_000); s.save()
+        XCTAssertTrue(s.scan()); XCTAssertTrue(s.save())
         let d = try Data(contentsOf: url)
         for n in [0, 8, d.count / 2, d.count - 1] {
             try d.prefix(n).write(to: url)
             XCTAssertFalse(scanner().load())
         }
+        try (d + Data([0])).write(to: url)
+        XCTAssertFalse(scanner().load(), "Data after the end")
+        var other = d
+        other[0] ^= 1
+        try other.write(to: url)
+        XCTAssertFalse(scanner().load(), "Another format")
+        try d.write(to: url)
+        XCTAssertTrue(scanner().load())
+    }
+
+    /// Waits until live updates have brought the index to the size on the disk.
+    private func assertCatchesUp(_ s: SpaceScanner, _ folder: String = "", line: UInt = #line) {
+        let want = du(tmp + "/src" + folder)
+        waitUntil { s.summary(s.root + folder)?.allocated == want }
+        XCTAssertEqual(s.summary(s.root + folder)?.allocated, want, line: line)
+    }
+
+    /// The size of a hard link counts in one folder. When the link there goes away, another folder takes over.
+    func testHardLinkMovesToAnotherFolder() throws {
+        try write("src/a/file", 3 << 20); try write("src/b/other", 1000); try write("src/c/other", 1000)
+        link(tmp + "/src/a/file", tmp + "/src/b/link")
+        let s = scanner()
+        XCTAssertTrue(s.scan())
+        XCTAssertEqual(s.progress.allocated, du(tmp + "/src"))
+        // The folder that counts the file loses its link, whichever of the two it is.
+        try fm.removeItem(atPath: tmp + "/src/a/file")
+        assertCatchesUp(s)
+        // A file with several links moves to a folder that had none.
+        link(tmp + "/src/b/link", tmp + "/src/b/second")
+        try fm.moveItem(atPath: tmp + "/src/b/link", toPath: tmp + "/src/c/link")
+        try fm.moveItem(atPath: tmp + "/src/b/second", toPath: tmp + "/src/c/second")
+        assertCatchesUp(s, "/b"); assertCatchesUp(s, "/c"); assertCatchesUp(s)
+
+        // The saved index knows which folders wait for a link.
+        link(tmp + "/src/c/link", tmp + "/src/a/back")
+        waitUntil { s.summary(s.root + "/a")?.files == 1 }
+        assertCatchesUp(s)
+        XCTAssertTrue(s.save()); s.stopWatching()
+        let t = scanner()
+        XCTAssertTrue(t.load())
+        try fm.removeItem(atPath: tmp + "/src/c")
+        assertCatchesUp(t)
+        XCTAssertGreaterThan(t.progress.allocated, 3 << 20)
+    }
+
+    /// Files in the root of another volume belong to that volume, like its folders.
+    func testMountedVolumeIsLeftOut() throws {
+        try write("src/own", 1 << 20)
+        let image = tmp + "/t.dmg", mount = tmp + "/src/mount"
+        try fm.createDirectory(atPath: mount, withIntermediateDirectories: true)
+        try XCTSkipUnless(hdiutil("create", "-size", "40m", "-fs", "HFS+", "-volname", "T", image), "No disk image")
+        try XCTSkipUnless(hdiutil("attach", image, "-nobrowse", "-mountpoint", mount), "The image could not be attached")
+        defer { _ = hdiutil("detach", mount, "-force") }
+        try write("src/mount/in the root", 8 << 20); try write("src/mount/folder/deeper", 8 << 20)
+        let s = scanner()
+        XCTAssertTrue(s.scan())
+        XCTAssertEqual(s.progress.allocated, du(tmp + "/src")); XCTAssertEqual(s.progress.files, 1)
+        let info = FolderInfo(paths: [tmp + "/src"])
+        info.run()
+        XCTAssertEqual(info.summary.allocated, du(tmp + "/src")); XCTAssertEqual(info.summary.files, 1)
+    }
+
+    func testSavesOnlyWhatIsUpToDate() throws {
+        try write("src/a", 10)
+        let s = scanner()
+        XCTAssertFalse(s.save(), "Nothing is scanned yet")
+        XCTAssertTrue(s.scan()); XCTAssertTrue(s.save())
+        // Several threads may save at once.
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in XCTAssertTrue(s.save()) }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/caches").count, 1)
+        let t = scanner()
+        XCTAssertTrue(t.load())
+        // Earlier events may still be arriving. Once they are in the index, it can be saved again.
+        waitUntil { t.save() }
+        XCTAssertTrue(t.save())
+    }
+
+    func testOnChangeCanBeSetWhileWatching() throws {
+        try write("src/a", 10)
+        let s = scanner(), changed = Locked(false)
+        XCTAssertTrue(s.scan())
+        s.onChange = { changed.withLock { $0 = true } }
+        try write("src/b", 10)
+        waitUntil { changed.current }
+        XCTAssertTrue(changed.current)
+        XCTAssertEqual(s.contents(s.root).map(\.name).sorted(), ["a", "b"])
     }
 
     func testCancelledScannerDoesNotStart() throws {

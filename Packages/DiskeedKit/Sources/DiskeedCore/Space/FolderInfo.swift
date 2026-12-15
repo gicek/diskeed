@@ -108,7 +108,9 @@ public final class FolderInfo: @unchecked Sendable {
             return paths.compactMap(start)
         }
         let finished = walk.run(jobs, threads: threads, background: background) { [self] job, reader in
-            let list = try? reader.list(job.path)
+            var list = try? reader.list(job.path)
+            // Another volume is mounted here. Its entry in the parent folder looks like a folder of this volume.
+            if list != nil, reader.device != job.device { list = [] }
             return lock.withLock {
                 guard let list else {
                     sum.denied += 1

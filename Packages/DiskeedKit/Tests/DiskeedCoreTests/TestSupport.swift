@@ -67,6 +67,15 @@ class DiskTestCase: XCTestCase {
         XCTAssertEqual(left, [])
     }
 
+    /// Returns whether the command succeeded.
+    func hdiutil(_ arguments: String...) -> Bool {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil"); p.arguments = arguments
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
     func du(_ p: String) -> Int64 {
         let r = Process(), o = Pipe(); r.executableURL = URL(fileURLWithPath: "/usr/bin/du"); r.arguments = ["-skx", p]
         r.standardOutput = o; try! r.run(); r.waitUntilExit()
