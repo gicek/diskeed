@@ -46,10 +46,10 @@ struct InfoPanelView: View {
                 if let c = info.folder {
                     Button("Open in Space") {
                         close(); model.showSpace(c)
-                    }.buttonStyle(.glassProminent)
+                    }.glassButton(prominent: true)
                 }
             }
-            .buttonStyle(.glass).buttonBorderShape(.capsule)
+            .glassButton().buttonBorderShape(.capsule)
         }
         .padding(20).padding(.top, 16)
         .frame(width: Self.width, alignment: .leading)

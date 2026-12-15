@@ -39,7 +39,7 @@ struct Page<Content: View>: View {
                 .padding(.horizontal, 28).padding(.top, 12).padding(.bottom, 32)
                 .frame(maxWidth: maxWidth, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .softTopEdge()
     }
 }
 

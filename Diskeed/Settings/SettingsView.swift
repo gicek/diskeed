@@ -29,14 +29,14 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .scrollEdgeEffectStyle(.soft, for: .top).clipped()
+            .softTopEdge().clipped()
         }
         // A fixed size, so that the window does not change with the pane.
         .frame(width: 750, height: 468)
         // Without the background of the title bar, there is also no line below it. Setting the separator of the window
         // is not enough: the line comes back when the window is not the active one.
-        .toolbar(removing: .title)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .withoutToolbarTitle()
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .background(WindowChrome())
     }
 

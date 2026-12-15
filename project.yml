@@ -6,7 +6,7 @@ options:
   bundleIdPrefix: com.gicek
   createIntermediateGroups: true
   deploymentTarget:
-    macOS: "26.0"
+    macOS: "14.0"
 
 configFiles:
   Debug: Config/Diskeed.xcconfig

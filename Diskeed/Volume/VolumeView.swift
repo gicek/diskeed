@@ -66,16 +66,16 @@ struct VolumeView: View {
             PageSection("Details") { InfoList(rows: details) }
         }
         .navigationTitle(volume.name)
-        .toolbar(removing: .title)
+        .withoutToolbarTitle()
         .toolbar {
-            ToolbarSpacer(.flexible)
+            ToolbarGap(flexible: true)
             ToolbarItemGroup {
                 Button("Analyze Space", systemImage: "square.grid.3x3.topleft.filled") { model.analyze(volume) }.help("Analyze used space")
                 Button("Benchmark", systemImage: "gauge.with.dots.needle.67percent") { model.benchmark(volume) }.help("Benchmark this disk")
                 Button("Copy Here", systemImage: "arrow.right.doc.on.clipboard") { model.copy(to: volume) }.help("Copy files to this disk")
                     .disabled(volume.readOnly)
             }
-            ToolbarSpacer(.fixed)
+            ToolbarGap()
             ToolbarItemGroup {
                 Button("Open in Finder", systemImage: "folder") { NSWorkspace.shared.open(URL(fileURLWithPath: volume.path)) }.help(
                     "Open in Finder")

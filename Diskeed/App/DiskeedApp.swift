@@ -12,8 +12,7 @@ struct DiskeedApp: App {
         }
         .defaultSize(width: 1160, height: 780)
         // The info panel opens without the main window, so the app decides itself when to show it.
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
+        .opensOnRequest()
         .handlesExternalEvents(matching: [])
         .commands {
             MainWindowAccess()

@@ -36,9 +36,9 @@ struct TransferView: View {
                                 t.policy == .overwrite ? "Retry and copy all files again" : "Retry and skip finished files")
                         }
                     }
-                    ToolbarSpacer(.fixed)
+                    ToolbarGap()
                     ToolbarItem {
-                        Button("New Transfer", systemImage: "plus") { t.reset() }.labelStyle(.titleAndIcon).buttonStyle(.glassProminent)
+                        Button("New Transfer", systemImage: "plus") { t.reset() }.labelStyle(.titleAndIcon).glassButton(prominent: true)
                     }
                 }
             }
@@ -149,7 +149,7 @@ private struct SetupView: View {
                 }
             }
         }
-        .safeAreaBar(edge: .bottom) { if t.isPlanning || t.plan != nil { startBar(t) } }
+        .bottomBar { if t.isPlanning || t.plan != nil { startBar(t) } }
         .dropDestination(for: URL.self) { urls, _ in
             t.add(urls); return true
         } isTargeted: {
@@ -260,11 +260,11 @@ private struct SetupView: View {
                 } label: {
                     Text("Start Copying").padding(.horizontal, 10)
                 }
-                .buttonStyle(.glassProminent).controlSize(.extraLarge).keyboardShortcut(.defaultAction).disabled(!p.isReady)
+                .glassButton(prominent: true).controlSize(.extraLarge).keyboardShortcut(.defaultAction).disabled(!p.isReady)
             }
         }
         .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 12).frame(minHeight: 56)
-        .glassEffect(.regular, in: .capsule).frame(maxWidth: 844).padding(.horizontal, 28).padding(.bottom, 16)
+        .glassCapsule().frame(maxWidth: 844).padding(.horizontal, 28).padding(.bottom, 16)
     }
     private func headline(_ p: CopyPlan, _ e: TransferEstimate?) -> String {
         if p.canClone { return String(localized: "Almost instant") }

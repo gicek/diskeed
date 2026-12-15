@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "DiskeedKit",
     defaultLocalization: "en",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v14)],
     products: [
         // Disks, ports, copying, scanning and diagnosis. No interface.
         .library(name: "DiskeedCore", targets: ["DiskeedCore"])

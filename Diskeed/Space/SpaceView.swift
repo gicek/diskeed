@@ -66,7 +66,7 @@ struct SpaceView: View {
                     }
                     .pickerStyle(.segmented).help("Folders or largest files")
                 }
-                ToolbarSpacer(.fixed)
+                ToolbarGap()
                 ToolbarItemGroup {
                     Button("Scan Again", systemImage: "arrow.clockwise") { rescan() }.help("Scan again (⌘R)").keyboardShortcut("r")
                     if s.mode == .folders {
@@ -177,12 +177,12 @@ struct SpaceView: View {
             }
         }
         .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaBar(edge: .bottom) { pathBar(s) }
+        .bottomBar { pathBar(s) }
         .inspector(isPresented: $showList) { itemList(s).inspectorColumnWidth(min: 260, ideal: 310, max: 440) }
     }
 
     private func files(_ s: SpaceModel) -> some View {
-        itemList(s).safeAreaBar(edge: .bottom) { pathBar(s) }
+        itemList(s).bottomBar { pathBar(s) }
     }
 
     private func itemList(_ s: SpaceModel) -> some View {
@@ -289,7 +289,7 @@ struct SpaceView: View {
             }
         }
         .font(.callout).monospacedDigit().padding(.horizontal, 16).padding(.vertical, 9)
-        .glassEffect(.regular, in: .capsule).padding(.horizontal, 16).padding(.bottom, 12)
+        .glassCapsule().padding(.horizontal, 16).padding(.bottom, 12)
     }
     private func gap(_ s: SpaceModel) -> Int64? {
         guard let v = model.volumes.first(where: { $0.scanRoot == s.root }) else { return nil }
@@ -321,7 +321,7 @@ private struct ScanningView: View {
             .frame(width: 320)
             Text(p.current.isEmpty ? " " : p.current).font(.callout).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle).frame(
                 maxWidth: 460)
-            Button("Stop") { s.stop() }.buttonStyle(.glass).controlSize(.large)
+            Button("Stop") { s.stop() }.glassButton().controlSize(.large)
         }
         .padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

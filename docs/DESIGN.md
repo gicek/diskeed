@@ -19,6 +19,7 @@ What Diskeed does and how it behaves. The implementation is in [ARCHITECTURE.md]
 ## Interface rules
 
 - Navigation uses system components with Liquid Glass. Content sits on `Color.cardFill` cards, without glass.
+- The interface is designed for macOS 26. On macOS 14 and 15 the same pages use bordered buttons and material in place of glass. `Components/Compatibility.swift` holds every such replacement, so that pages have no availability checks.
 - Reads are blue and writes are orange. A color belongs to a kind, never to its rank, and always comes with a text label.
 - Changing data does not move the interface. Rates use fixed columns, the menu bar item has a fixed width, and process lists keep their order for a few seconds.
 - Charts, storage bars and icon-only buttons have accessibility labels.

@@ -39,7 +39,7 @@ struct MenuBarPanel: View {
             HStack {
                 Button("Open Diskeed") {
                     openWindow(id: "main"); NSApp.activate()
-                }.buttonStyle(.glass)
+                }.glassButton()
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings")
                 Button {
