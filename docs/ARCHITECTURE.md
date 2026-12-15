@@ -117,6 +117,12 @@ The extension puts a request on a named pasteboard and opens `diskeed://run` wit
 
 The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu. Finder shows the menu only below the folders that the extension registers, and the root folder does not include other volumes. The extension therefore registers the root folder and every mounted volume, and again whenever a volume is mounted or ejected. Finder draws the icon of the app on each registered volume in its sidebar, except on the startup disk. The app therefore names the symbol `externaldrive` as `CFBundleSymbolName`, which Finder draws instead, so that disks keep the look of a disk.
 
+## Launch
+
+The app opens its main window itself. `LaunchPolicy` leaves it closed when a request from Finder started the app, which then shows what the request asks for, and when the system started the app at login while the menu bar item is on. A request counts as the cause when it arrives before the launch is finished, and the launch event tells a start at login. The flag of the system for a default launch is not used: it is also unset after the app was forced to quit.
+
+macOS 14 opens the main window on launch by itself. `LaunchWindowHold` makes that window transparent before it is shown and orders it out, so the same decision applies there.
+
 ## Updates
 
 Sparkle is the only third-party code. `UpdateController` starts it, and the feed is `appcast.xml` of the latest GitHub release. An update is accepted only if it is signed with the EdDSA key whose public half is built into the app, and macOS checks the Developer ID signature as well.

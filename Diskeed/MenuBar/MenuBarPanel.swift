@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MenuBarPanel: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let s = model.transfer.status, s.isActive {
@@ -38,7 +37,7 @@ struct MenuBarPanel: View {
             Divider()
             HStack {
                 Button("Open Diskeed") {
-                    openWindow(id: "main"); NSApp.activate()
+                    model.openMain?(); NSApp.activate()
                 }.glassButton()
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings")

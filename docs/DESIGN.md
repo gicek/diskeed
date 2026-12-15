@@ -87,6 +87,8 @@ With the item on, closing the main window keeps Diskeed running.
 
 The window lists its panes on the left: General, Transfer, Finder Menu and About, which shows the version and holds the updates. It keeps one size, whatever the pane holds, and every setting explains itself in a line below its name.
 
+With Open at login, Diskeed starts in the menu bar without a window. It opens the main window only if the menu bar item is turned off.
+
 ## Shortcuts
 
 | Shortcut | Action |

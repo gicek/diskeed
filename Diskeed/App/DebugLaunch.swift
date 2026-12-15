@@ -11,6 +11,8 @@ import SwiftUI
 /// | `-debugWidth <points>` | Width of the main window |
 /// | `-debugPage <page>` | Opens a page, such as `ports` or `volume:/` |
 /// | `-debugPanels YES` | Shows the menu bar panel and the settings as windows |
+/// | `-debugAtLogin YES` | Launches as the system does at login |
+/// | `-debugOpensOnLaunch YES` | Lets the system open the main window on launch, as macOS 14 does |
 /// | `-debugSettings <pane>` | Opens the Settings window with a pane, such as `about` |
 /// | `-debugSpace <folder>` | Scans a folder, with `-debugFiles YES` for the largest files |
 /// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |

@@ -8,7 +8,7 @@ struct DiskeedApp: App {
 
     var body: some Scene {
         Window("Diskeed", id: "main") {
-            RootView().environment(model).frame(minWidth: 940, minHeight: 620)
+            RootView().environment(model).frame(minWidth: 940, minHeight: 620).background(LaunchWindowHold())
         }
         .defaultSize(width: 1160, height: 780)
         // The info panel opens without the main window, so the app decides itself when to show it.
@@ -45,8 +45,11 @@ private struct MainWindowAccess: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     var body: some Commands {
-        let _ = AppModel.shared.openMain = { openWindow(id: "main") }
+        let _ =
+            AppModel.shared.openMain = {
+                LaunchWindowHold.release(); openWindow(id: "main")
+            }
         let _ = AppModel.shared.openSettings = { openSettings() }
-        CommandGroup(after: .windowArrangement) { Button("Main Window") { openWindow(id: "main") }.keyboardShortcut("0") }
+        CommandGroup(after: .windowArrangement) { Button("Main Window") { AppModel.shared.openMain?() }.keyboardShortcut("0") }
     }
 }

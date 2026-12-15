@@ -3,13 +3,41 @@ import DiskeedCore
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    func application(_ a: NSApplication, open urls: [URL]) { for u in urls { AppModel.shared.open(u) } }
+    func application(_ a: NSApplication, open urls: [URL]) {
+        // A request that starts the app arrives before the launch is finished.
+        if !finishedLaunching { launchedByRequest = true }
+        for u in urls { AppModel.shared.open(u) }
+    }
+
+    /// Whether a request started the app, and whether the system did at login. `launchIsDefaultUserInfoKey` does not
+    /// tell: it is also false when the app starts again after it was forced to quit, and the app would then start
+    /// without a window.
+    private var launchedByRequest = false, launchedAtLogin = false, finishedLaunching = false
+
+    /// Only the event that launched the app tells that the system started it as a login item.
+    private func noteLaunchEvent() {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        if event?.eventID == kAEOpenApplication,
+            event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        {
+            launchedAtLogin = true
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "debugAtLogin") { launchedAtLogin = true }
+        #endif
+    }
+
+    func applicationWillFinishLaunching(_ n: Notification) { noteLaunchEvent() }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        NSApp.activate()
         UpdateController.shared.start()
-        // A launch caused by a URL is not a default launch. The request decides what to show.
-        if n.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true { AppModel.shared.openMain?() }
+        noteLaunchEvent(); finishedLaunching = true
+        let menuBarItem = UserDefaults.standard.object(forKey: SettingKey.menuBar) as? Bool ?? true
+        if LaunchPolicy.showsMainWindow(byRequest: launchedByRequest, atLogin: launchedAtLogin, menuBarItem: menuBarItem) {
+            AppModel.shared.openMain?()
+        }
+        // At login the app stays in the background.
+        if !launchedAtLogin { NSApp.activate() }
         #if DEBUG
         DebugLaunch.apply()
         #endif

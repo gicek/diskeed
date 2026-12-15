@@ -18,11 +18,60 @@ struct ToolbarGap: ToolbarContent {
 
 extension Scene {
     /// A window that the app opens itself and that is not restored. macOS 14 opens the window on launch regardless.
+    /// `LaunchWindowHold` keeps that one out of sight there, so that the app decides in the same way on every system.
     func opensOnRequest() -> some Scene {
         if #available(macOS 15.0, *) {
-            return defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
+            return defaultLaunchBehavior(LaunchWindowHold.isNeeded ? .automatic : .suppressed).restorationBehavior(.disabled)
         } else {
             return self
+        }
+    }
+}
+
+/// Keeps the window that the system opens on launch out of sight, until the app opens the main window itself.
+///
+/// The window is made transparent before it is shown and then ordered out. It is not closed, since closing the last
+/// window can quit the app.
+struct LaunchWindowHold: NSViewRepresentable {
+    /// Whether the system opens the main window on launch by itself.
+    static let isNeeded: Bool = {
+        if #available(macOS 15.0, *) {
+            #if DEBUG
+            return UserDefaults.standard.bool(forKey: "debugOpensOnLaunch")
+            #else
+            return false
+            #endif
+        } else {
+            return true
+        }
+    }()
+
+    /// True from launch until the app opens the main window itself.
+    @MainActor static var isHolding = isNeeded
+    @MainActor private static weak var held: NSWindow?
+
+    /// Ends the hold. The app opens the main window after this.
+    @MainActor
+    static func release() {
+        isHolding = false
+        held?.alphaValue = 1; held = nil
+    }
+
+    func makeNSView(context: Context) -> HoldingView { HoldingView() }
+    func updateNSView(_ view: HoldingView, context: Context) {}
+
+    final class HoldingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, LaunchWindowHold.isNeeded else { return }
+            window.isRestorable = false
+            guard LaunchWindowHold.isHolding else { return }
+            LaunchWindowHold.isHolding = false; LaunchWindowHold.held = window
+            window.alphaValue = 0
+            DispatchQueue.main.async {
+                guard LaunchWindowHold.held === window else { return }
+                window.orderOut(nil); LaunchWindowHold.release()
+            }
         }
     }
 }
