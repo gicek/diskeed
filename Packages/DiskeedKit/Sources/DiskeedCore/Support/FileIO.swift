@@ -67,6 +67,31 @@ func readUpTo(_ fd: Int32, _ pointer: UnsafeMutableRawPointer, _ count: Int) thr
     return offset
 }
 
+/// What a path leads to, whatever its spelling: paths can differ in case, or lead through links to the same item.
+struct FileIdentity: Equatable {
+    let device: dev_t
+    let file: ino_t
+
+    /// Nil if nothing is there. Symbolic links are followed.
+    init?(_ path: String) {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        device = st.st_dev; file = st.st_ino
+    }
+
+    /// Whether `path` is `folder` or lies inside it.
+    static func contains(_ folder: String, _ path: String) -> Bool {
+        guard let outer = FileIdentity(folder) else { return false }
+        var current = (path as NSString).resolvingSymlinksInPath
+        while true {
+            if FileIdentity(current) == outer { return true }
+            let parent = (current as NSString).deletingLastPathComponent
+            if parent == current || parent.isEmpty { return false }
+            current = parent
+        }
+    }
+}
+
 /// The path in the form in which macOS lists names on SMB volumes, with accents as separate characters.
 ///
 /// Once a folder was listed, macOS does not find an existing file by the other form of its name, but renaming to that form still

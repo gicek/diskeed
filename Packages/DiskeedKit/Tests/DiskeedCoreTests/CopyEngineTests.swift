@@ -126,12 +126,90 @@ final class CopyEngineTests: DiskTestCase {
         XCTAssertTrue(fm.fileExists(atPath: tmp + "/dst/src/ok")); assertNoParts()
     }
 
-    func testPlannerRejectsDangerousTargets() throws {
-        try write("src/a/b", 1)
-        let v = VolumeInspector.all()
-        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/src"], destination: tmp + "/src/a", volumes: v).isReady)
-        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/src"], destination: tmp, volumes: v).isReady)
-        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/nope"], destination: tmp, volumes: v).isReady)
+    func testPlannerNamesTheProblem() throws {
+        try write("src/a/b", 1); try write("file", 1)
+        func problems(_ source: String, _ destination: String) -> [String] {
+            CopyPlanner.plan(sources: [tmp + source], destination: tmp + destination, volumes: []).problems
+        }
+        XCTAssertEqual(problems("/src", "/src/a"), ["The destination is inside “src”."])
+        XCTAssertEqual(problems("/src", ""), ["“src” is already in the destination folder."])
+        XCTAssertEqual(problems("/src", "/missing"), ["The destination folder was not found."])
+        XCTAssertEqual(problems("/nope", "/dst"), ["“\(tmp)/nope” was not found."])
+        XCTAssertEqual(problems("/src", "/file"), ["The destination is not a folder."])
+        // The same folders through a symbolic link, which a comparison of paths would miss.
+        try fm.createSymbolicLink(atPath: tmp + "/link", withDestinationPath: tmp + "/src")
+        XCTAssertEqual(problems("/link/a", "/src"), ["“a” is already in the destination folder."])
+        XCTAssertEqual(problems("/src", "/link/a"), ["The destination is inside “src”."])
+        XCTAssertTrue(FileIdentity.contains(tmp + "/src", tmp + "/link/a/b"))
+        XCTAssertFalse(FileIdentity.contains(tmp + "/src/a", tmp + "/dst"))
+    }
+
+    /// A file where the copy needs a folder stays, and only the content of that folder is left out.
+    func testFolderNameTakenByFile() throws {
+        try write("src/sub/a", 10); try write("src/sub/deeper/b", 10); try write("src/ok", 10); try write("dst/src/sub", 5)
+        let p = plan()
+        XCTAssertEqual(p.problems, ["The destination has an item named “src/sub” that is not a folder."])
+        for policy in ConflictPolicy.allCases {
+            let s = CopyEngine(plan: p, policy: policy).run()
+            XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures.count, 1); XCTAssertEqual(s.filesDone, s.filesTotal)
+            XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/sub")).count, 5)
+            XCTAssertTrue(fm.fileExists(atPath: tmp + "/dst/src/ok"))
+        }
+    }
+
+    func testRemovesOldTemporaryFiles() throws {
+        try write("src/sub/a", 10)
+        let old = "/dst/" + CopyEngine.temporaryName(network: false), nested = "/dst/src/sub/" + CopyEngine.temporaryName(network: true)
+        let recent = "/dst/" + CopyEngine.temporaryName(network: false), users = "/dst/notes" + CopyEngine.partSuffix
+        for f in [old, nested, recent, users] { try write(String(f.dropFirst()), 10) }
+        let past = Date().addingTimeInterval(-2 * CopyEngine.stalePartAge)
+        for f in [old, nested, users] { try fm.setAttributes([.modificationDate: past], ofItemAtPath: tmp + f) }
+        XCTAssertEqual(CopyEngine(plan: plan()).run().phase, .finished)
+        XCTAssertFalse(fm.fileExists(atPath: tmp + old)); XCTAssertFalse(fm.fileExists(atPath: tmp + nested))
+        XCTAssertTrue(fm.fileExists(atPath: tmp + recent), "Another copy may still write to it")
+        XCTAssertTrue(fm.fileExists(atPath: tmp + users), "Not a name of the engine")
+    }
+
+    func testFreeNameLeavesOutTakenNames() throws {
+        try write("dst/a.txt", 1); try write("dst/a 2.txt", 1)
+        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/a.txt"), tmp + "/dst/a 3.txt")
+        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/a.txt") { $0.hasSuffix("a 3.txt") }, tmp + "/dst/a 4.txt")
+        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/folder"), tmp + "/dst/folder 2")
+    }
+
+    /// A changed file gets a number, which must not be the name of another file of the same copy.
+    func testNumberedNameDoesNotCollide() throws {
+        for i in 0..<40 { try write("src/f\(i).bin", 100); try write("src/f\(i) 2.bin", 200); try write("dst/src/f\(i).bin", 5) }
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, [])
+        let names = try fm.contentsOfDirectory(atPath: tmp + "/dst/src")
+        XCTAssertEqual(names.count, 120)
+        for i in 0..<40 { XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/f\(i).bin")).count, 5) }
+    }
+
+    func testVerificationFindsChangedCopy() throws {
+        // The large file is copied last, which leaves time to change the copy of the small one.
+        try write("src/a.bin", 1 << 20); try write("src/b.bin", 200 << 20)
+        let e = CopyEngine(plan: plan(), verify: true)
+        DispatchQueue.global().async { [tmp] in
+            // Changes one copy after it got its name and before it is read again.
+            waitUntil { FileManager.default.fileExists(atPath: tmp + "/dst/src/a.bin") }
+            e.setPaused(true)
+            let f = FileHandle(forWritingAtPath: tmp + "/dst/src/a.bin")
+            f?.write(Data([1, 2, 3])); try? f?.close()
+            e.setPaused(false)
+        }
+        let s = e.run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.verified, 1)
+        XCTAssertEqual(s.failures, ["a.bin: the copy differs from the source"])
+    }
+
+    func testPauseBeforeStartIsIgnored() throws {
+        try write("src/a", 10)
+        let e = CopyEngine(plan: plan())
+        e.setPaused(true)
+        XCTAssertFalse(e.status.paused)
+        XCTAssertEqual(e.run().phase, .finished)
     }
 
     func testAppleDoubleDetection() throws {
@@ -255,7 +333,7 @@ final class CopyEngineTests: DiskTestCase {
 
     /// Plain files use the fast path for metadata, others the complete one. Neither may lose anything.
     func testMetadataWithoutClone() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("fs-meta-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("diskeed-meta-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let src = root.appendingPathComponent("src"), out = root.appendingPathComponent("out"), fm = FileManager.default
         try fm.createDirectory(at: src, withIntermediateDirectories: true);

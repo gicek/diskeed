@@ -30,8 +30,11 @@ public struct CopyPlan: Sendable {
     public var directories: [CopyItem] = []
     public var files: [CopyItem] = []
     public var histogram = SizeHistogram()
+    /// The volume of the first source. Estimates and the diagnosis use it for all sources.
     public var sourceVolume: VolumeInfo?
     public var targetVolume: VolumeInfo?
+    /// The sources are on more than one volume, so what holds for the first does not hold for all.
+    public var mixedSources = false
     public var conflicts = 0
     public var datalessBytes: Int64 = 0
     public var datalessCount = 0
@@ -47,7 +50,10 @@ public struct CopyPlan: Sendable {
         guard let sourceVolume, let targetVolume else { return false }
         return sourceVolume.sharesDisk(with: targetVolume)
     }
-    public var canClone: Bool { sourceVolume?.id == targetVolume?.id && targetVolume?.fileSystem == "apfs" }
+    /// Every file is cloned, which takes neither time nor space.
+    public var canClone: Bool { !mixedSources && sourceVolume?.id == targetVolume?.id && targetVolume?.fileSystem == "apfs" }
+    /// Cloning is worth a try. With mixed sources, it fails for the files of other volumes, which are then copied.
+    var mayClone: Bool { canClone || mixedSources && targetVolume?.fileSystem == "apfs" }
     /// Frees the list of items after the copy. The totals stay for the result page, but the plan cannot be used again.
     public mutating func discardItems() { files = []; directories = [] }
     public var isReady: Bool { problems.isEmpty && !(files.isEmpty && directories.isEmpty) }
@@ -78,16 +84,27 @@ public enum CopyPlanner {
         let targetIsSMB = p.targetVolume?.fileSystem == "smbfs"
         let reader = BulkReader()
         let cluster = Int64(max(512, p.targetVolume?.blockSize ?? 4096))
-        let splitsMetadata = !["apfs", "hfs"].contains(p.sourceVolume?.fileSystem ?? "apfs")
         let countsMetadata = !supportsExtendedAttributes(p.destination)
         // The block size of a network volume is a transfer size, not the size of its clusters.
         let metadataCluster = p.targetVolume?.kind == .network ? 4096 : cluster
         var special = 0, unreadable = 0, names = Set<String>()
+        // Sources can be on several volumes, and only those on the destination's APFS volume are cloned.
+        var neededBytes: Int64 = 0, clones = false
+        var notFolder: String?
+
+        switch DirEntry.stat(p.destination)?.kind {
+        case .directory: break
+        case nil: p.problems.append(localized("The destination folder was not found."))
+        default: p.problems.append(localized("The destination is not a folder."))
+        }
 
         func add(_ e: DirEntry, _ path: String, _ base: String, _ rel: String, mayExist: Bool = true, mayHaveMetadata: Bool = true) -> Bool
         {
             // Nothing exists in a new folder. Asking for every file takes long on a network volume.
-            let exists = mayExist && access(targetIsSMB ? listedForm(p.destination + "/" + rel) : p.destination + "/" + rel, F_OK) == 0
+            let target = targetIsSMB ? listedForm(p.destination + "/" + rel) : p.destination + "/" + rel
+            let exists = mayExist && access(target, F_OK) == 0
+            // The engine leaves such a folder out. Say so before the copy starts.
+            if exists, e.kind == .directory, notFolder == nil, DirEntry.stat(target)?.kind != .directory { notFolder = rel }
             if countsMetadata, mayHaveMetadata, !exists, e.kind != .other { p.splitMetadata.add(path, cluster: metadataCluster) }
             let item = CopyItem(
                 base: base, relative: rel, kind: e.kind, size: e.kind == .file ? e.logical : 0,
@@ -98,7 +115,9 @@ public enum CopyPlanner {
                 p.files.append(item)
                 if e.kind == .file {
                     p.histogram.add(e.logical)
-                    p.allocatedBytes += (e.logical + cluster - 1) / cluster * cluster
+                    let allocated = (e.logical + cluster - 1) / cluster * cluster
+                    p.allocatedBytes += allocated
+                    if !clones { neededBytes += allocated }
                     if e.dataless { p.datalessBytes += e.logical; p.datalessCount += 1 }
                 }
                 if exists { p.conflicts += 1 }
@@ -108,20 +127,25 @@ public enum CopyPlanner {
         }
 
         for s in sources {
-            var src = p.sourceVolume?.fileSystem == "smbfs" ? listedForm(s) : s
+            let sourceVolume = volume(s)
+            if sourceVolume?.id != p.sourceVolume?.id { p.mixedSources = true }
+            clones = sourceVolume != nil && sourceVolume?.id == p.targetVolume?.id && p.targetVolume?.fileSystem == "apfs"
+            // exFAT and similar volumes store extended attributes in ._ files.
+            let splitsMetadata = !["apfs", "hfs"].contains(sourceVolume?.fileSystem ?? "apfs")
+            var src = sourceVolume?.fileSystem == "smbfs" ? listedForm(s) : s
             while src.count > 1, src.hasSuffix("/") { src.removeLast() }
             guard let root = DirEntry.stat(src) else { p.problems.append(localized("“\(src)” was not found.")); continue }
             if !names.insert(root.name).inserted {
                 p.problems.append(localized("Several sources are named “\(root.name)”. Copy them separately."))
             }
-            let real = root.kind == .symlink ? src : (src as NSString).resolvingSymlinksInPath
-            if root.kind == .directory, p.destination == real || p.destination.hasPrefix(real + "/") {
+            let parent = (src as NSString).deletingLastPathComponent, base = parent == "/" ? "" : parent
+            // Compared as files and not as paths, which can differ in case or lead through a link.
+            if root.kind == .directory, FileIdentity.contains(src, p.destination) {
                 p.problems.append(localized("The destination is inside “\(root.name)”.")); continue
             }
-            if (real as NSString).deletingLastPathComponent == p.destination {
+            if let folder = FileIdentity(parent), folder == FileIdentity(p.destination) {
                 p.problems.append(localized("“\(root.name)” is already in the destination folder.")); continue
             }
-            let parent = (src as NSString).deletingLastPathComponent, base = parent == "/" ? "" : parent
             let rootExists = add(root, src, base, root.name)
             guard root.kind == .directory else { continue }
             var pending = [(src, root.name, rootExists)]
@@ -131,7 +155,7 @@ public enum CopyPlanner {
                     let entries = try reader.list(dir)
                     let siblings = splitsMetadata ? Set(entries.map(\.name)) : []
                     for e in entries {
-                        // exFAT and similar volumes store extended attributes in ._ files. macOS merges them when it reads the main file.
+                        // macOS merges a ._ file when it reads the main file.
                         if e.kind == .file, e.name.hasPrefix("._"), siblings.contains(String(e.name.dropFirst(2))),
                             isAppleDouble(dir + "/" + e.name)
                         {
@@ -153,8 +177,8 @@ public enum CopyPlanner {
                         ? localized("“\(t.name)” is read only, because macOS cannot write to NTFS.")
                         : localized("“\(t.name)” is read only."))
             }
-            if !p.canClone, p.allocatedBytes > t.available {
-                let need = Fmt.bytes(p.allocatedBytes), free = Fmt.bytes(t.available)
+            if neededBytes > t.available {
+                let need = Fmt.bytes(neededBytes), free = Fmt.bytes(t.available)
                 // Many files may be skipped when names match, so only warn then.
                 if p.conflicts > 0 {
                     p.warnings.append(localized("The space may not be enough. The copy needs \(need), but only \(free) are available."))
@@ -171,8 +195,13 @@ public enum CopyPlanner {
                     localized("The destination uses clusters of \(cluster / 1024) KB. Small files take up \(Fmt.bytes(waste)) more there."))
             }
         }
-        if !canCreateFiles(in: p.destination, network: p.targetVolume?.kind == .network && p.targetVolume?.readOnly == false) {
+        if DirEntry.stat(p.destination)?.kind == .directory,
+            !canCreateFiles(in: p.destination, network: p.targetVolume?.kind == .network && p.targetVolume?.readOnly == false)
+        {
             p.problems.append(localized("You do not have permission to write to the destination folder."))
+        }
+        if let notFolder {
+            p.problems.append(localized("The destination has an item named “\(notFolder)” that is not a folder."))
         }
         if unreadable > 0 { p.problems.append(localized("\(unreadable) folders cannot be read. Check their permissions.")) }
         if special > 0 { p.warnings.append(localized("\(special) special files, such as pipes and sockets, will not be copied.")) }

@@ -33,15 +33,20 @@ public struct SplitMetadata: Sendable, Equatable {
     /// Whether an item has metadata other than what macOS adds by itself. If it cannot be read, the answer is yes.
     /// ACLs do not count, because macOS does not store them in ._ files.
     static func isWorthKeeping(_ path: String) -> Bool { names(path).map(isWorthKeeping) ?? true }
+    /// The same for an open file.
+    static func isWorthKeeping(_ fd: Int32) -> Bool { names { flistxattr(fd, $0, $1, 0) }.map(isWorthKeeping) ?? true }
 
     private static func isWorthKeeping(_ names: [String]) -> Bool { names.contains { $0 != automatic } }
 
-    private static func names(_ path: String) -> [String]? {
+    private static func names(_ path: String) -> [String]? { names { listxattr(path, $0, $1, XATTR_NOFOLLOW) } }
+
+    /// The names of the extended attributes that `list` writes to a buffer of the given size.
+    private static func names(_ list: (UnsafeMutablePointer<CChar>, Int) -> Int) -> [String]? {
         var buffer = [CChar](repeating: 0, count: 1024)
-        var n = listxattr(path, &buffer, buffer.count, XATTR_NOFOLLOW)
+        var n = list(&buffer, buffer.count)
         if n < 0, errno == ERANGE {
             buffer = [CChar](repeating: 0, count: 1 << 16)
-            n = listxattr(path, &buffer, buffer.count, XATTR_NOFOLLOW)
+            n = list(&buffer, buffer.count)
         }
         guard n >= 0 else { return nil }
         return buffer[0..<n].split(separator: 0).map { String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) }

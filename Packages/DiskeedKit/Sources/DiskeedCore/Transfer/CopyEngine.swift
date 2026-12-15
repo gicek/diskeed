@@ -8,6 +8,9 @@ public final class CopyEngine: @unchecked Sendable {
     static let pooledLimit: Int64 = 64 << 20
     static let pooledBuffer = 8 << 20
     static let partSuffix = ".diskeed-part"
+    /// Temporary files of a copy that ended without cleaning up are removed from this age. A copy that still runs in
+    /// another process has written to its file more recently.
+    static let stalePartAge = 3600.0
     /// Large blocks are faster than small ones on external SSDs.
     private static let chunk = 16 << 20
 
@@ -27,11 +30,17 @@ public final class CopyEngine: @unchecked Sendable {
     private let keepsPermissions = Locked<Bool?>(nil)
     private let state = Locked(TransferStatus())
     private let cancelFlag = Locked(false)
+    /// Guards the four values that follow.
     private let pause = NSCondition()
     private var isPaused = false
     private var pausedTotal = 0.0, pausedSince = 0.0
     private var startTime = 0.0
     private let checks = Locked<[(path: String, digest: Data, size: Int64)]>([])
+    private let created: Locked<Set<String>>
+    /// Folders that could not be created, each with a slash at the end. Their content is left out.
+    private let blocked = Locked<[String]>([])
+    /// The paths that are being written. Two workers must not choose the same free name.
+    private let inFlight = Locked<Set<String>>([])
 
     private struct Cancelled: Error {}
 
@@ -54,14 +63,16 @@ public final class CopyEngine: @unchecked Sendable {
 
     public var status: TransferStatus { state.current }
     public func cancel() { cancelFlag.withLock { $0 = true }; setPaused(false) }
+    /// A copy that has not started cannot be paused.
     public func setPaused(_ p: Bool) {
         pause.lock()
-        if p != isPaused, startTime > 0 || !p {
+        let changes = p != isPaused && (startTime > 0 || !p)
+        if changes {
             if p { pausedSince = now() } else { pausedTotal += now() - pausedSince }
             isPaused = p
         }
         pause.broadcast(); pause.unlock()
-        state.withLock { $0.paused = p }
+        if changes { state.withLock { $0.paused = p } }
     }
 
     private func gate() throws {
@@ -115,7 +126,7 @@ public final class CopyEngine: @unchecked Sendable {
             state.withLock { $0.phase = .preparing }
             try makeDirectories()
             state.withLock { $0.phase = .copying }
-            // Keep the folder order. A mix of small and large files makes the speed and the remaining time representative.
+            // Smaller files first, in the order of their folders, and by several workers. Large ones follow one at a time.
             try copyPooled(plan.files.filter { $0.size < Self.pooledLimit })
             let big = plan.files.filter { $0.size >= Self.pooledLimit }
             if !big.isEmpty {
@@ -126,7 +137,7 @@ public final class CopyEngine: @unchecked Sendable {
             state.withLock {
                 $0.phase = .flushing; $0.rate = 0; $0.currentFile = ""
             }
-            _ = sync_volume_np(plan.destination, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT)
+            try synchronize()
             let t = activeTime()
             state.withLock { $0.copyElapsed = t }
             if verify { try verifyAll() }
@@ -152,26 +163,74 @@ public final class CopyEngine: @unchecked Sendable {
         return isSMB ? listedForm(path) : path
     }
 
+    /// Not every volume can synchronize, so only errors that mean lost data end the copy.
+    private func synchronize() throws {
+        guard sync_volume_np(plan.destination, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT) != 0 else { return }
+        let code = errno
+        if code == EIO || Self.endsCopy(code, network: isNetwork) || access(plan.destination, F_OK) != 0 {
+            throw POSIXFailure("The data could not be written to the disk", code: code)
+        }
+    }
+
     // MARK: Folders
 
     private func makeDirectories() throws {
+        removeStaleParts(in: plan.destination)
         for d in plan.directories {
             try gate()
+            if isBlocked(d.relative) { continue }
             let path = target(d.relative)
             if mkdir(path, 0o700) == 0 { created.withLock { _ = $0.insert(d.relative) }; continue }
             let code = errno
             var st = stat()
             if code == EEXIST, lstat(path, &st) == 0 {
-                if st.st_mode & S_IFMT == S_IFDIR { continue }
+                if st.st_mode & S_IFMT == S_IFDIR { removeStaleParts(in: path); continue }
                 // Never write through a symbolic link. It may lead back to the source, which overwriting would then change.
                 if st.st_mode & S_IFMT == S_IFLNK {
                     throw POSIXFailure("The destination has a symbolic link at “\(d.relative)”", code: EEXIST)
                 }
+                // Another item has the name of the folder. It stays, and the rest of the copy goes on.
+                blocked.withLock { $0.append(d.relative + "/") }
+                state.withLock { $0.failures.append(Fmt.labeled(d.relative, localized("an item with this name is not a folder"))) }
+                continue
             }
-            throw POSIXFailure("The folder “\(d.relative)” could not be created", code: code)
+            if Self.endsCopy(code, network: isNetwork) || access(plan.destination, F_OK) != 0 {
+                throw POSIXFailure("The folder “\(d.relative)” could not be created", code: code)
+            }
+            blocked.withLock { $0.append(d.relative + "/") }
+            state.withLock {
+                $0.failures.append(
+                    Fmt.labeled(d.relative, POSIXFailure("The folder could not be created", code: code).localizedDescription))
+            }
         }
     }
-    private let created: Locked<Set<String>>
+
+    private func isBlocked(_ relative: String) -> Bool {
+        let list = blocked.current
+        return !list.isEmpty && list.contains { relative.hasPrefix($0) }
+    }
+
+    /// Removes what an interrupted copy left in a folder: its temporary files, and their ._ files.
+    private func removeStaleParts(in folder: String) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
+        for name in names where Self.isPart(name) {
+            let path = folder + "/" + name
+            var st = stat()
+            guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG || st.st_mode & S_IFMT == S_IFLNK,
+                Date().timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) >= Self.stalePartAge
+            else { continue }
+            unlink(path)
+            if splitsMetadata { unlink(Self.sidecar(of: path)) }
+        }
+    }
+
+    /// Whether a name is one that `temporaryName` creates.
+    static func isPart(_ name: String) -> Bool {
+        guard name.hasSuffix(partSuffix) else { return false }
+        let id = name.dropLast(partSuffix.count)
+        return UUID(uuidString: String(id.hasPrefix(".") ? id.dropFirst() : id)) != nil
+    }
+
     /// Folders created by this copy. Pass them to the next one as `resuming` if this one did not finish.
     public var createdDirectories: Set<String> { created.current }
 
@@ -223,13 +282,15 @@ public final class CopyEngine: @unchecked Sendable {
 
     private enum Target { case write(String, replace: Bool), skip }
 
+    /// Decides where an item goes. A path to write is reserved until `release`.
     private func resolve(_ f: CopyItem) -> Target {
         let path = target(f.relative)
-        guard let e = DirEntry.stat(path) else { return .write(path, replace: false) }
+        guard let e = DirEntry.stat(path) else { return .write(reserve(path, free: false), replace: false) }
         switch policy {
         case .skip: return .skip
         case .overwrite:
-            return e.kind == .directory ? .write(Self.freeName(path), replace: false) : .write(path, replace: true)
+            return e.kind == .directory
+                ? .write(reserve(path, free: true), replace: false) : .write(reserve(path, free: false), replace: true)
         case .smart:
             // Times on FAT volumes have a resolution of two seconds.
             if e.kind == f.kind,
@@ -239,13 +300,24 @@ public final class CopyEngine: @unchecked Sendable {
             {
                 return .skip
             }
-            return .write(Self.freeName(path), replace: false)
+            return .write(reserve(path, free: true), replace: false)
         }
     }
 
+    /// Reserves a path for one worker. With `free`, or if another worker is writing to the path, it gets a number.
+    private func reserve(_ path: String, free: Bool) -> String {
+        inFlight.withLock { taken in
+            let p = free || taken.contains(path) ? Self.freeName(path) { taken.contains($0) } : path
+            taken.insert(p)
+            return p
+        }
+    }
+    private func release(_ path: String) { inFlight.withLock { _ = $0.remove(path) } }
+
     private static func linkTarget(_ path: String) -> String? { try? FileManager.default.destinationOfSymbolicLink(atPath: path) }
 
-    static func freeName(_ path: String) -> String {
+    /// The first name with a number that neither exists nor is taken, such as “a 2.txt” for “a.txt”.
+    static func freeName(_ path: String, isTaken: (String) -> Bool = { _ in false }) -> String {
         let ns = path as NSString
         let dir = ns.deletingLastPathComponent, file = ns.lastPathComponent as NSString
         let ext = file.pathExtension, stem = file.deletingPathExtension
@@ -253,7 +325,7 @@ public final class CopyEngine: @unchecked Sendable {
         while true {
             let p = dir + "/" + stem + " \(i)" + (ext.isEmpty ? "" : "." + ext)
             var st = stat()
-            if lstat(p, &st) != 0 { return p }
+            if lstat(p, &st) != 0, !isTaken(p) { return p }
             i += 1
         }
     }
@@ -265,26 +337,38 @@ public final class CopyEngine: @unchecked Sendable {
         }
         var temp: String?
         var counted: Int64 = 0
+        var reserved: String?
+        defer { if let reserved { release(reserved) } }
         do {
+            // The folder of the item could not be created, which is already reported.
+            if isBlocked(f.relative) {
+                state.withLock {
+                    $0.filesDone += 1; $0.bytesDone += f.size
+                }
+                return
+            }
             guard case .write(let path, let replace) = resolve(f) else {
                 state.withLock {
                     $0.skipped += 1; $0.filesDone += 1; $0.bytesDone += f.size
                 }
                 return
             }
+            reserved = path
             let ns = path as NSString
             // A temporary name of fixed length, since a long file name could exceed 255 bytes.
             let tmp = ns.deletingLastPathComponent + "/" + Self.temporaryName(network: isNetwork)
             temp = tmp
             var clone = false
+            var digest: Data?
             if f.kind == .symlink {
                 var buf = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
                 guard readlink(f.source, &buf, Int(PATH_MAX)) >= 0 else { throw POSIXFailure("The symbolic link could not be read") }
                 guard symlink(buf, tmp) == 0 else { throw POSIXFailure("The symbolic link could not be created") }
-            } else if plan.canClone, clonefile(f.source, tmp, UInt32(CLONE_NOFOLLOW)) == 0 {
+            } else if plan.mayClone, clonefile(f.source, tmp, UInt32(CLONE_NOFOLLOW)) == 0 {
                 clone = true
             } else {
-                let st = try copyData(f, tmp, path, buffers, &counted)
+                let st: stat
+                (st, digest) = try copyData(f, tmp, buffers, &counted)
                 // Some servers set the modification date when a written file is closed, so restore it afterwards.
                 if isNetwork, !Self.setTimes(tmp, st) { state.withLock { $0.metadataWarnings += 1 } }
             }
@@ -294,10 +378,14 @@ public final class CopyEngine: @unchecked Sendable {
                 guard rename(tmp, path) == 0 else { throw POSIXFailure("The existing file could not be replaced") }
             } else if !renamesExclusively || renamex_np(tmp, path, UInt32(RENAME_EXCL)) != 0 {
                 guard !renamesExclusively || errno == ENOTSUP || errno == EINVAL else { throw POSIXFailure("The file could not be saved") }
+                // The volume cannot rename without replacing, so look first.
                 var st = stat()
-                guard lstat(path, &st) != 0, rename(tmp, path) == 0 else { throw POSIXFailure("The file could not be saved", code: EEXIST) }
+                guard lstat(path, &st) != 0 else { throw POSIXFailure("The file could not be saved", code: EEXIST) }
+                guard rename(tmp, path) == 0 else { throw POSIXFailure("The file could not be saved") }
             }
             temp = nil
+            // Only a file that has its final name can be verified.
+            if let digest { checks.withLock { $0.append((path, digest, counted)) } }
             // While renaming on a server, macOS can create a new ._ file with the old name. The metadata itself has moved by then.
             if isNetwork, splitsMetadata { unlink(Self.sidecar(of: tmp)) }
             let took = (now() - began) / Double(workers)
@@ -315,6 +403,7 @@ public final class CopyEngine: @unchecked Sendable {
             // There is no point in going on with a full or disconnected disk.
             if let p = error as? POSIXFailure, Self.endsCopy(p.code, network: isNetwork || plan.sourceVolume?.kind == .network) { throw p }
             if access(plan.destination, F_OK) != 0 { throw POSIXFailure("The destination is no longer available") }
+            if access(f.base.isEmpty ? "/" : f.base, F_OK) != 0 { throw POSIXFailure("The source is no longer available") }
             state.withLock {
                 $0.failures.append(Fmt.labeled(f.relative, error.localizedDescription))
                 $0.filesDone += 1
@@ -332,11 +421,8 @@ public final class CopyEngine: @unchecked Sendable {
         return network && [ENOTCONN, ETIMEDOUT, ECONNRESET, ECONNABORTED, EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH].contains(code)
     }
 
-    /// Returns the state of the source, whose times the copy gets.
-    private func copyData(
-        _ f: CopyItem, _ tmp: String, _ final: String, _ buffers: [AlignedBuffer],
-        _ counted: inout Int64
-    ) throws -> stat {
+    /// Returns the state of the source, whose times the copy gets, and the SHA-256 value of the data if the copy is verified.
+    private func copyData(_ f: CopyItem, _ tmp: String, _ buffers: [AlignedBuffer], _ counted: inout Int64) throws -> (stat, Data?) {
         let src = open(f.source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard src >= 0 else { throw POSIXFailure("The source file could not be opened") }
         defer { close(src) }
@@ -346,12 +432,10 @@ public final class CopyEngine: @unchecked Sendable {
         guard dst >= 0 else { throw POSIXFailure("The file could not be created") }
         var isOpen = true
         defer { if isOpen { close(dst) } }
-        // Without the cache, a failed write to a server is reported at once and not only after the copy.
-        if isNetwork { _ = fcntl(dst, F_NOCACHE, 1) }
-        if f.size >= Self.smallLimit {
-            // Larger files bypass the cache, so that the displayed speed is the speed of the disk.
-            _ = fcntl(src, F_NOCACHE, 1); _ = fcntl(dst, F_NOCACHE, 1)
-        }
+        // Larger files bypass the cache, so that the displayed speed is the speed of the disk. On a server, every file does:
+        // a failed write is then reported at once and not only after the copy.
+        if f.size >= Self.smallLimit { _ = fcntl(src, F_NOCACHE, 1) }
+        if f.size >= Self.smallLimit || isNetwork { _ = fcntl(dst, F_NOCACHE, 1) }
         var hasher = verify ? SHA256() : nil
         var readTime = 0.0, total: Int64 = 0
         let writeTime = Locked(0.0)
@@ -447,8 +531,7 @@ public final class CopyEngine: @unchecked Sendable {
         isOpen = false
         // Network volumes may report a failed write only here.
         guard close(dst) == 0 else { throw POSIXFailure("Writing failed") }
-        if let h = hasher { checks.withLock { $0.append((final, Data(h.finalize()), total)) } }
-        return st
+        return (st, hasher.map { Data($0.finalize()) })
     }
 
     /// Returns false if the data still has to be copied through this Mac.
@@ -470,27 +553,21 @@ public final class CopyEngine: @unchecked Sendable {
     ///
     /// fcopyfile also copies com.apple.provenance, which macOS adds by itself. On exFAT this writes a ._ file per file and
     /// halves the speed of small files. Returns false for other extended attributes, ACLs, flags or owners, which need fcopyfile.
+    /// When the user chose to leave out metadata, times and permissions are all that is copied.
     private func copyPlainMetadata(_ src: Int32, _ dst: Int32, _ st: stat) -> Bool {
-        if omitsMetadata { return Self.setTimes(dst, st) }
-        guard st.st_flags == 0 else { return false }
-        var names = [CChar](repeating: 0, count: 1024)
-        let n = flistxattr(src, &names, names.count, 0)
-        guard n >= 0 else { return false }
-        if n > 0,
-            names[0..<n].split(separator: 0).contains(where: {
-                String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self) != "com.apple.provenance"
-            })
-        {
-            return false
+        let complete = !omitsMetadata
+        if complete {
+            guard st.st_flags == 0, !SplitMetadata.isWorthKeeping(src) else { return false }
+            if let acl = acl_get_fd(src) { acl_free(UnsafeMutableRawPointer(acl)); return false }
         }
-        if let acl = acl_get_fd(src) { acl_free(UnsafeMutableRawPointer(acl)); return false }
         if isSMB {
             // The server decides about the owner.
             setPermissions(dst, st)
         } else if !["exfat", "msdos"].contains(plan.targetVolume?.fileSystem ?? "") {  // FAT has neither owners nor permissions.
             var d = stat()
-            guard fstat(dst, &d) == 0, d.st_uid == st.st_uid, d.st_gid == st.st_gid else { return false }
-            if d.st_mode & 0o7777 != st.st_mode & 0o7777, fchmod(dst, st.st_mode & 0o7777) != 0 { return false }
+            let known = fstat(dst, &d) == 0
+            if complete { guard known, d.st_uid == st.st_uid, d.st_gid == st.st_gid else { return false } }
+            if known, d.st_mode & 0o7777 != st.st_mode & 0o7777, fchmod(dst, st.st_mode & 0o7777) != 0, complete { return false }
         }
         return Self.setTimes(dst, st)
     }
