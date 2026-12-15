@@ -97,6 +97,8 @@ public struct NetworkLink: Hashable, Sendable {
 public final class NetworkInspector {
     private struct Session { let address: String, version: String?, isEncrypted: Bool?, read: Double }
     private var sessions: [String: Session] = [:]
+    /// When the session of a volume could not be read.
+    private var failures: [String: Double] = [:]
     /// A server can get another address when macOS connects again.
     private static let lifetime = 30.0
 
@@ -106,6 +108,7 @@ public final class NetworkInspector {
     public func links(_ volumes: [VolumeInfo]) -> [String: NetworkLink] {
         let shares = volumes.filter { $0.fileSystem == "smbfs" }
         sessions = sessions.filter { id, _ in shares.contains { $0.id == id } }
+        failures = failures.filter { id, _ in shares.contains { $0.id == id } }
         guard !shares.isEmpty else { return [:] }
         let interfaces = Interfaces()
         var out: [String: NetworkLink] = [:]
@@ -121,7 +124,13 @@ public final class NetworkInspector {
     private func session(_ path: String) -> Session? {
         if let known = sessions[path], now() - known.read < Self.lifetime { return known }
         sessions[path] = nil
-        guard let address = Self.smbutil("multichannel", "-m", path, "-f", "json").flatMap(NetworkLink.serverAddress) else { return nil }
+        // A server that does not answer takes seconds each time, so a failure is not tried again at once either.
+        if let last = failures[path], now() - last < Self.lifetime { return nil }
+        failures[path] = nil
+        guard let address = Self.smbutil("multichannel", "-m", path, "-f", "json").flatMap(NetworkLink.serverAddress) else {
+            failures[path] = now()
+            return nil
+        }
         let details = Self.smbutil("statshares", "-m", path).map { NetworkLink.session(String(decoding: $0, as: UTF8.self)) }
         let new = Session(address: address, version: details?.version, isEncrypted: details?.isEncrypted, read: now())
         sessions[path] = new
@@ -138,8 +147,16 @@ public final class NetworkInspector {
         guard (try? process.run()) != nil else { return nil }
         let timeout = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         let pid = process.processIdentifier
-        timeout.schedule(deadline: .now() + 3)
-        timeout.setEventHandler { kill(pid, SIGTERM) }
+        // Asks the tool to end, and ends it a second later if it does not.
+        let asked = Locked(false)
+        timeout.schedule(deadline: .now() + 3, repeating: 1)
+        timeout.setEventHandler {
+            let again = asked.withLock { was in
+                defer { was = true }
+                return was
+            }
+            kill(pid, again ? SIGKILL : SIGTERM)
+        }
         timeout.resume()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         timeout.cancel()

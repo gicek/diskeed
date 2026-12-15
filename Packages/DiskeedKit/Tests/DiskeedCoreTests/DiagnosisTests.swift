@@ -4,19 +4,22 @@ import XCTest
 
 final class DiagnosisTests: XCTestCase {
     private func port(
-        liquid: Bool = false, overcurrent: Int = 0, restricted: [String] = []
+        liquid: Bool = false, overcurrent: Int = 0, restricted: [String] = [], cable: CableInfo.Speed? = nil
     ) -> PortInfo {
         PortInfo(
             key: "Port-USB-C@1", type: "USB-C", number: 1, connected: true, active: ["USB3"], supported: ["USB2", "USB3"], flipped: nil,
-            cable: nil, usb3Rate: nil, usb3Signaling: nil, thunderboltBits: nil, thunderboltMaxBits: nil, powerOptions: [],
+            cable: cable.map { CableInfo(vdo: UInt32($0.rawValue), vendorID: nil, isActive: false) }, usb3Rate: nil, usb3Signaling: nil,
+            thunderboltBits: nil, thunderboltMaxBits: nil, powerOptions: [],
             activePower: nil, liquidDetected: liquid, overcurrentCount: overcurrent, plugCount: 0, restricted: restricted, devices: [])
     }
 
-    private func volume(readOnly: Bool = false, available: Int64 = 500, hub: Bool = false, link: LinkInfo? = nil) -> VolumeInfo {
+    private func volume(
+        readOnly: Bool = false, available: Int64 = 500, hub: Bool = false, link: LinkInfo? = nil, usb: USBDevice? = nil
+    ) -> VolumeInfo {
         VolumeInfo(
             path: "/Volumes/X", name: "X", kind: .external, fileSystem: "exfat", total: 1000, available: available, blockSize: 131_072,
             readOnly: readOnly, bsdName: "disk9s1", wholeDisk: "disk9", model: nil, protocolName: "BOT", link: link, portKey: nil,
-            usb: nil, viaHub: hub, uuid: nil)
+            usb: usb, viaHub: hub, uuid: nil)
     }
 
     private func context(rate: Double, phase: TransferStatus.Phase = .copying, disk: DiskRate? = nil) -> Diagnosis.Context {
@@ -43,6 +46,55 @@ final class DiagnosisTests: XCTestCase {
         XCTAssertEqual(Diagnosis.volume(volume(), port: nil).map(\.kind), [.largeClusters])
         let found = Diagnosis.volume(volume(readOnly: true, available: 50, hub: true, link: .usb(10e9)), port: nil).map(\.kind)
         XCTAssertEqual(found, [.oldProtocol, .hub, .largeClusters, .readOnly, .lowSpace])
+    }
+
+    /// The page of a disk marks the same part as the finding names.
+    func testLinkLimit() {
+        func kinds(_ link: Double, _ cable: CableInfo.Speed?) -> [Finding.Kind?] {
+            Diagnosis.volume(volume(link: .usb(link)), port: port(cable: cable)).map(\.kind).filter { $0 == .cableLimit }
+        }
+        XCTAssertNil(Diagnosis.linkLimit(volume(), port: port(cable: .gen1)), "Without a link, nothing is marked")
+        XCTAssertEqual(Diagnosis.linkLimit(volume(link: .usb(5e9)), port: nil), .link)
+        XCTAssertEqual(Diagnosis.linkLimit(volume(link: .usb(5e9)), port: port()), .link, "A cable without a chip is unknown")
+        XCTAssertEqual(Diagnosis.linkLimit(volume(link: .usb(10e9)), port: port(cable: .gen2)), .link, "The cable could do more")
+        XCTAssertEqual(Diagnosis.linkLimit(volume(link: .usb(5e9)), port: port(cable: .gen1)), .cable)
+        XCTAssertEqual(kinds(5e9, .gen1), [.cableLimit]); XCTAssertEqual(kinds(10e9, .gen2), []); XCTAssertEqual(kinds(5e9, nil), [])
+        XCTAssertEqual(Diagnosis.linkLimit(volume(link: .usb(480e6)), port: port(cable: .usb2)), .cable)
+        XCTAssertEqual(kinds(480e6, .usb2), [], "The finding about USB 2.0 covers this")
+    }
+
+    func testDowngradeNeedsKnownValues() {
+        func device(_ speed: Double?) -> USBDevice {
+            USBDevice(
+                id: 1, name: "", vendor: "", vendorID: nil, productID: nil, linkBitsPerSecond: speed, usbVersion: 0x0320, locationID: 0,
+                portKey: nil, isHub: false, isStorage: true, depth: 0)
+        }
+        XCTAssertEqual(Diagnosis.volume(volume(usb: device(480e6)), port: nil).first?.kind, .downgradedToUSB2)
+        XCTAssertFalse(Diagnosis.volume(volume(usb: device(nil)), port: nil).contains { $0.kind == .downgradedToUSB2 })
+    }
+
+    func testNearlyFull() {
+        XCTAssertTrue(volume(available: 99).isNearlyFull); XCTAssertFalse(volume(available: 100).isNearlyFull)
+        XCTAssertEqual(volume(available: 250).usedFraction, 0.75)
+        XCTAssertEqual(Diagnosis.volume(volume(available: 99), port: nil).last?.kind, .lowSpace)
+    }
+
+    func testSmallFilePhases() {
+        XCTAssertTrue(Diagnosis.isSmallFilePhase(rate: 5e6, filesPerSecond: 100))
+        XCTAssertFalse(Diagnosis.isSmallFilePhase(rate: 500e6, filesPerSecond: 100))
+        XCTAssertFalse(Diagnosis.isSmallFilePhase(rate: 500e3, filesPerSecond: 1), "Too few files to tell")
+        let samples = [(100e6, 0.0), (500e3, 1.0), (5e6, 100.0), (0, 0)].enumerated().map {
+            TransferSample(time: Double($0.offset + 1), rate: $0.element.0, filesPerSecond: $0.element.1)
+        }
+        XCTAssertEqual(Diagnosis.largeFiles(samples).map(\.rate), [100e6], "For a drop in speed, one small file is enough to leave out")
+    }
+
+    func testHalvedSamplesKeepTheTotals() {
+        let samples = (1...5).map { TransferSample(time: Double($0), rate: Double($0) * 10, filesPerSecond: Double($0)) }
+        let half = samples.halved()
+        XCTAssertEqual(half.map(\.time), [2, 4, 5]); XCTAssertEqual(half.map(\.rate), [15, 35, 50])
+        XCTAssertEqual(half.map(\.filesPerSecond), [1.5, 3.5, 5])
+        XCTAssertEqual([TransferSample]().halved(), [])
     }
 
     func testSpeedLevels() {

@@ -113,8 +113,7 @@ public final class CopyEngine: @unchecked Sendable {
                 if s.phase == .copying {
                     s.copyElapsed = t
                     s.samples.append(TransferSample(time: t, rate: r, filesPerSecond: Double(s.filesDone - last.f) / dt))
-                    // Thin out the samples of a long copy to limit the chart.
-                    if s.samples.count > 2400 { s.samples = s.samples.enumerated().filter { $0.offset % 2 == 0 }.map(\.element) }
+                    if s.samples.count > 2400 { s.samples = s.samples.halved() }
                 }
                 last = (t, b, s.filesDone)
             }

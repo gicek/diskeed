@@ -31,7 +31,22 @@ public enum Diagnosis {
     /// The average file size that separates small from large files.
     static let smallFile: Int64 = 1 << 20
 
+    /// Whether the files of a phase are small on average. Slow phases with less than `atLeast` files per second say too little.
+    static func isSmallFilePhase(rate: Double, filesPerSecond: Double, atLeast: Double = 2) -> Bool {
+        filesPerSecond >= atLeast && rate < filesPerSecond * Double(smallFile)
+    }
+
     // MARK: Ports and volumes
+
+    /// The part of the way from the port to the disk that sets the limit.
+    public enum LinkLimit: Sendable { case cable, link }
+
+    /// The cable sets the limit if it is rated for no more than the link runs at. Nil without a link.
+    public static func linkLimit(_ v: VolumeInfo, port: PortInfo?) -> LinkLimit? {
+        guard let link = v.link?.bitsPerSecond else { return nil }
+        if let cable = port?.cable?.bitsPerSecond, cable <= link { return .cable }
+        return .link
+    }
 
     public static func volume(_ v: VolumeInfo, port: PortInfo?) -> [Finding] {
         var out: [Finding] = []
@@ -59,7 +74,8 @@ public enum Diagnosis {
                         "The disk shares the bandwidth with other devices on the hub. Connect it directly to the Mac for the best speed."),
                     kind: .hub))
         }
-        if let cable = port?.cable?.bitsPerSecond, let link = v.link?.bitsPerSecond, link <= cable, link >= 5e9, cable <= 5e9 {
+        // A USB 2.0 cable is covered by the finding about USB 2.0 above.
+        if linkLimit(v, port: port) == .cable, let cable = port?.cable?.bitsPerSecond, cable >= 5e9 {
             out.append(
                 Finding(
                     .info, localized("The cable may set the limit"),
@@ -80,7 +96,7 @@ public enum Diagnosis {
                         ? localized("macOS can read NTFS but cannot write to it.") : localized("This volume cannot be written to."),
                     kind: .readOnly))
         }
-        if v.total > 0, Double(v.available) / Double(v.total) < 0.1 {
+        if v.isNearlyFull {
             out.append(
                 Finding(
                     .warning, localized("Less than 10% of the space is available"),
@@ -233,7 +249,7 @@ public enum Diagnosis {
         guard let e = estimate, c.elapsed >= 2, c.bytesDone > c.bytesBefore, c.state != .stopped else { return [] }
         var out: [Finding] = []
         let done = !c.isActive, phases = c.phases
-        let nowSmall = c.itemsPerSecond >= 2 && c.rate / c.itemsPerSecond < Double(smallFile)
+        let nowSmall = isSmallFilePhase(rate: c.rate, filesPerSecond: c.itemsPerSecond)
         let small = done ? phases.largeBytes < 50e6 : nowSmall
         let actual = !done ? c.rate : small ? c.averageRate : phases.largeBytes / max(0.5, phases.largeSeconds)
 
@@ -348,7 +364,10 @@ public enum Diagnosis {
     /// The speed and duration of samples with large files only. Small files are slow by nature, which is not a drop in speed.
     static func largeFiles(_ samples: [TransferSample]) -> [(rate: Double, seconds: Double)] {
         zip(samples, [0] + samples.map(\.time)).compactMap { sample, last in
-            guard sample.rate > 0, sample.filesPerSecond * Double(smallFile) <= sample.rate else { return nil }
+            // Here, a single small file is enough to leave a sample out.
+            guard sample.rate > 0, !isSmallFilePhase(rate: sample.rate, filesPerSecond: sample.filesPerSecond, atLeast: 0) else {
+                return nil
+            }
             return (sample.rate, max(0, sample.time - last))
         }
     }

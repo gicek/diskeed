@@ -38,6 +38,7 @@ final class RegEntry {
     }
     func string(_ k: String) -> String? { self[k] as? String }
     func int(_ k: String) -> Int? { (self[k] as? NSNumber)?.intValue }
+    /// For flags: one that is missing is not set.
     func bool(_ k: String) -> Bool { (self[k] as? NSNumber)?.boolValue ?? false }
     func strings(_ k: String) -> [String] { self[k] as? [String] ?? [] }
     func dict(_ k: String) -> [String: Any]? { self[k] as? [String: Any] }

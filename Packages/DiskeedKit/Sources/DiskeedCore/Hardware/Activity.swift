@@ -19,8 +19,21 @@ public struct ProcessRate: Identifiable, Sendable, Hashable {
     /// The app that a process belongs to.
     public var appPath: String? { Processes.app(containing: path) }
     public var total: Double { read + write }
-    /// Slower processes are not listed.
+    /// Slower apps are not listed.
     static let notable = 50_000.0
+
+    /// One entry per app, fastest first. Browsers and similar apps use several helper processes, which are added up.
+    /// The process with the lowest number gives the entry its name, so that the name does not change between samples.
+    static func grouped(_ processes: [ProcessRate], limit: Int) -> [ProcessRate] {
+        var groups: [String: ProcessRate] = [:]
+        for p in processes {
+            guard let old = groups[p.id] else { groups[p.id] = p; continue }
+            let first = old.pid < p.pid ? old : p
+            groups[p.id] = ProcessRate(
+                pid: first.pid, name: first.name, path: first.path, read: old.read + p.read, write: old.write + p.write)
+        }
+        return Array(groups.values.filter { $0.total >= notable }.sorted { ($0.total, $1.id) > ($1.total, $0.id) }.prefix(limit))
+    }
 }
 
 /// Turns the difference between two samples into rates. Every user needs its own instance.
@@ -61,8 +74,7 @@ public final class ActivitySampler {
     public func processes(limit: Int = 8) -> [ProcessRate] {
         let t = now(), dt = t - lastProcTime
         var current: [Int32: (read: UInt64, write: UInt64)] = [:]
-        // Browsers and similar apps use several helper processes. Combine them into one entry per app.
-        var groups: [String: ProcessRate] = [:]
+        var active: [ProcessRate] = []
         for pid in Processes.all() {
             var info = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &info) {
@@ -73,17 +85,14 @@ public final class ActivitySampler {
             current[pid] = c
             guard lastProcTime > 0, dt > 0.01, let p = lastProcs[pid], c.read >= p.read, c.write >= p.write else { continue }
             let read = Double(c.read - p.read) / dt, write = Double(c.write - p.write) / dt
-            guard read + write >= ProcessRate.notable else { continue }
+            // The helpers of an app can each be slow and still add up, so only idle processes are left out here.
+            guard read + write > 0 else { continue }
             let path = Processes.path(pid)
             let name = path.isEmpty ? Processes.name(pid) : (path as NSString).lastPathComponent
-            let new = ProcessRate(pid: pid, name: name, path: path, read: read, write: write)
-            let old = groups[new.id]
-            groups[new.id] = ProcessRate(
-                pid: min(old?.pid ?? pid, pid), name: old?.name ?? name, path: old?.path ?? path,
-                read: read + (old?.read ?? 0), write: write + (old?.write ?? 0))
+            active.append(ProcessRate(pid: pid, name: name, path: path, read: read, write: write))
         }
         lastProcs = current
         lastProcTime = t
-        return Array(groups.values.sorted { $0.total > $1.total }.prefix(limit))
+        return ProcessRate.grouped(active, limit: limit)
     }
 }

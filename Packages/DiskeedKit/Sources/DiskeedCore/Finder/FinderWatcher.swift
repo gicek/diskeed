@@ -5,7 +5,8 @@ import Foundation
 ///
 /// Finder publishes the progress of each item with `Progress.publish()`, but only to subscribers of that item or its
 /// parent folder. File system events therefore tell where files appear, and the watcher subscribes to those folders.
-/// Subscribing during a copy works too. Everything except the event handling on `queue` runs on the main thread.
+/// Subscribing during a copy works too. Everything runs on the main thread, except the event handling on `queue` and the
+/// reads of disks and processes on `hardware`.
 public final class FinderWatcher: @unchecked Sendable {
     /// Finder counts an extra 32 KB for each item, including folders.
     static let itemWeight: Int64 = 32768
@@ -31,7 +32,20 @@ public final class FinderWatcher: @unchecked Sendable {
     private var startTimes: [UUID: Double] = [:]
     private var sampleGap: [UUID: Double] = [:]
     private var timer: Timer?
+
+    /// Disks and processes are read here, since that can take long.
+    private let hardware = DispatchQueue(label: "diskeed.finder.hardware", qos: .utility)
+    /// Only used on `hardware`.
     private let sampler = ActivitySampler()
+    private var sampledAt = 0.0
+    private struct Readings {
+        /// Bytes read per disk since the main thread took them last.
+        var read: [String: Double] = [:]
+        /// The source files that were found, by copy.
+        var sources: [UUID: String] = [:]
+        var isSearching = false
+    }
+    private let readings = Locked(Readings())
 
     private let queue = DispatchQueue(label: "diskeed.finder", qos: .utility)
     private var stream: EventStream?
@@ -162,7 +176,9 @@ public final class FinderWatcher: @unchecked Sendable {
             publishSizes()
         }
         if timer == nil {
-            _ = sampler.disks()
+            hardware.async { [self] in
+                _ = sampler.disks(); sampledAt = now()
+            }
             let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
             RunLoop.main.add(t, forMode: .common); timer = t
         }
@@ -194,7 +210,16 @@ public final class FinderWatcher: @unchecked Sendable {
     // MARK: Regular updates (main thread)
 
     private func tick() {
-        let t = now(), disks = sampler.disks()
+        let t = now()
+        let (diskBytes, sources) = readings.withLock { r in
+            defer { r.read = [:] }
+            return (r.read, r.sources)
+        }
+        hardware.async { [self] in
+            let rates = sampler.disks(), seconds = now() - sampledAt
+            sampledAt += seconds
+            readings.withLock { r in for (disk, rate) in rates { r.read[disk, default: 0] += rate.read * seconds } }
+        }
         for k in items.keys where items[k]?.ended == false { read(&items[k]!) }
         let active = Set(copies.filter(\.isActive).map(\.id))
         let files = sizes.current
@@ -205,7 +230,8 @@ public final class FinderWatcher: @unchecked Sendable {
             c.bytesDone = mine.reduce(0) { $0 + $1.bytesDone }; c.itemsDone = mine.reduce(0) { $0 + $1.itemsDone }
             let end = endedAt[c.id]
             c.elapsed = (end ?? t) - (startTimes[c.id] ?? t)
-            for (d, r) in disks { c.diskReads[d, default: 0] += r.read * 0.5 }
+            for (disk, bytes) in diskBytes { c.diskReads[disk, default: 0] += bytes }
+            if c.sourceFile == nil { c.sourceFile = sources[c.id] }
             sample(&c, t)
 
             var h = SizeHistogram(), seen = 0, folders = 0
@@ -219,7 +245,6 @@ public final class FinderWatcher: @unchecked Sendable {
                 c.currentFile =
                     last.isEmpty || last == i.path ? (i.path as NSString).lastPathComponent : String(last.dropFirst(i.path.count + 1))
             }
-            c.seenFiles = seen
             c.histogram = Self.complete(h, files: max(seen, c.itemsTotal - folders), bytes: c.bytesTotal)
 
             // Selected items end one after another. Wait a moment before the whole copy counts as finished.
@@ -233,9 +258,10 @@ public final class FinderWatcher: @unchecked Sendable {
                     gone.forEach { tracked[$0] = nil }; publishSizes()
                 }
                 endedAt[c.id] = nil; measured[c.id] = nil; startTimes[c.id] = nil; sampleGap[c.id] = nil
+                readings.withLock { $0.sources[c.id] = nil }
                 onFinish?(c)
             } else {
-                if Int(t * 2) % 4 == 0 { findSource(&c) }
+                if Int(t * 2) % 4 == 0 { findSource(c) }
                 copies[n] = c
             }
         }
@@ -262,10 +288,7 @@ public final class FinderWatcher: @unchecked Sendable {
         c.itemsPerSecond = near.map(\.filesPerSecond).reduce(0, +) / Double(near.count)
         measured[c.id] = (t, c.bytesDone, c.itemsDone)
         if c.samples.count >= 720 {
-            c.samples = stride(from: 0, to: c.samples.count - 1, by: 2).map { i in
-                let a = c.samples[i], b = c.samples[i + 1]
-                return TransferSample(time: b.time, rate: (a.rate + b.rate) / 2, filesPerSecond: (a.filesPerSecond + b.filesPerSecond) / 2)
-            }
+            c.samples = c.samples.halved()
             sampleGap[c.id] = gap * 2
         }
     }
@@ -289,11 +312,24 @@ public final class FinderWatcher: @unchecked Sendable {
     // MARK: Source file
 
     /// The source file is visible when Finder copies itself, but not when a system helper does.
-    private func findSource(_ c: inout FinderCopy) {
-        guard c.sourceFile == nil, !c.currentFile.isEmpty,
-            let finder = Processes.all().first(where: { Processes.name($0) == "Finder" })
-        else { return }
-        let name = (c.currentFile as NSString).lastPathComponent
-        c.sourceFile = Processes.openFiles(finder).first { ($0 as NSString).lastPathComponent == name && !Self.contains(c.destination, $0) }
+    /// The result arrives with a later update.
+    private func findSource(_ c: FinderCopy) {
+        guard c.sourceFile == nil, !c.currentFile.isEmpty else { return }
+        let begins = readings.withLock { r in
+            defer { r.isSearching = true }
+            return !r.isSearching
+        }
+        guard begins else { return }
+        let id = c.id, name = (c.currentFile as NSString).lastPathComponent, destination = c.destination
+        hardware.async { [self] in
+            let finder = Processes.all().first { Processes.name($0) == "Finder" }
+            let found = finder.flatMap {
+                Processes.openFiles($0).first { ($0 as NSString).lastPathComponent == name && !Self.contains(destination, $0) }
+            }
+            readings.withLock { r in
+                r.isSearching = false
+                if let found { r.sources[id] = found }
+            }
+        }
     }
 }

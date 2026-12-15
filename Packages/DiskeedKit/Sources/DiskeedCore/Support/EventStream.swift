@@ -17,8 +17,9 @@ final class EventStream {
     }
 
     private let stream: FSEventStreamRef
+    private let queue: DispatchQueue
 
-    /// `handler` runs on `queue`. It must not keep the owner of the stream alive.
+    /// `handler` runs on `queue`, which must be serial. It must not keep the owner of the stream alive.
     init?(
         _ paths: [String], since: UInt64 = UInt64(kFSEventStreamEventIdSinceNow), latency: Double, flags: Int,
         excluding: [String] = [], queue: DispatchQueue, handler: @escaping ([Event]) -> Void
@@ -38,6 +39,7 @@ final class EventStream {
                 FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | flags))
         else { return nil }
         self.stream = stream
+        self.queue = queue
         if !excluding.isEmpty { FSEventStreamSetExclusionPaths(stream, excluding as CFArray) }
         FSEventStreamSetDispatchQueue(stream, queue)
         FSEventStreamStart(stream)
@@ -46,6 +48,8 @@ final class EventStream {
     deinit {
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
+        // A handler may still be running on the queue. Releasing the stream frees it, so that has to wait its turn.
+        nonisolated(unsafe) let stream = stream
+        queue.async { FSEventStreamRelease(stream) }
     }
 }

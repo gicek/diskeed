@@ -27,7 +27,8 @@ public struct LinkInfo: Hashable, Sendable {
 
     public static func usb(_ bits: Double) -> LinkInfo? {
         switch bits {
-        case 1..<1e9: LinkInfo(name: "USB 2.0", bitsPerSecond: 480e6, ceiling: 60e6, practical: 42e6)
+        case 1..<100e6: LinkInfo(name: "USB 1.1", bitsPerSecond: 12e6, ceiling: 1.5e6, practical: 1e6)
+        case 100e6..<1e9: LinkInfo(name: "USB 2.0", bitsPerSecond: 480e6, ceiling: 60e6, practical: 42e6)
         case 1e9..<6e9: LinkInfo(name: "USB 3.2 Gen 1", bitsPerSecond: 5e9, ceiling: 500e6, practical: 440e6)
         case 6e9..<15e9: LinkInfo(name: "USB 3.2 Gen 2", bitsPerSecond: 10e9, ceiling: 1212e6, practical: 1050e6)
         case 15e9...: LinkInfo(name: "USB 3.2 Gen 2x2", bitsPerSecond: 20e9, ceiling: 2424e6, practical: 2050e6)
@@ -72,6 +73,9 @@ public struct VolumeInfo: Identifiable, Hashable, Sendable {
     public let uuid: String?
 
     public var used: Int64 { max(0, total - available) }
+    public var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
+    /// Less than 10% of the space is available.
+    public var isNearlyFull: Bool { usedFraction > 0.9 }
     public func sharesDisk(with other: VolumeInfo) -> Bool { wholeDisk != nil && wholeDisk == other.wholeDisk }
     public var isStartup: Bool { path == "/" }
     /// Where a scan begins.
@@ -94,7 +98,7 @@ public struct VolumeInfo: Identifiable, Hashable, Sendable {
 public enum VolumeInspector {
     private static let keys: Set<URLResourceKey> = [
         .volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeIsInternalKey,
-        .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeUUIDStringKey,
+        .volumeIsLocalKey, .volumeUUIDStringKey,
     ]
 
     public static func all() -> [VolumeInfo] {
@@ -158,8 +162,9 @@ public enum VolumeInspector {
             }
             let names = Set(chain.map(\.className))
             let usbIDs = chain.filter { $0.isKind(of: "IOUSBHostDevice") }.map(\.id)
-            let chars = chain.lazy.compactMap { $0.dict("Device Characteristics") }.first
-            model = (chars?["Product Name"] as? String)?.trimmingCharacters(in: .whitespaces)
+            // Only the name is taken from this dictionary. Nothing else in it is kept, shown or logged.
+            model = chain.lazy.compactMap { $0.dict("Device Characteristics")?["Product Name"] as? String }.first?
+                .trimmingCharacters(in: .whitespaces)
             let interconnect = chain.lazy.compactMap { $0.dict("Protocol Characteristics")?["Physical Interconnect"] as? String }.first
             port = chain.lazy.compactMap { $0.string("UsbIOPort") }.first.map { ($0 as NSString).lastPathComponent }
 
@@ -167,7 +172,7 @@ public enum VolumeInspector {
                 kind = .diskImage; proto = VolumeInfo.diskImageProtocol
             } else if let first = usbIDs.first {
                 usb = devices.first { $0.id == first }
-                let speeds = devices.filter { usbIDs.contains($0.id) }.map(\.linkBitsPerSecond).filter { $0 > 0 }
+                let speeds = devices.filter { usbIDs.contains($0.id) }.compactMap(\.linkBitsPerSecond)
                 // A hub on the way can be slower than the device, so use the slowest link.
                 link = speeds.min().flatMap(LinkInfo.usb)
                 hub = usbIDs.count > 1

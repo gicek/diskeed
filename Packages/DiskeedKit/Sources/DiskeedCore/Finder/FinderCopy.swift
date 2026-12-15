@@ -28,8 +28,6 @@ public struct FinderCopy: Identifiable, Codable, Sendable, Hashable {
     public var currentFile = ""
     public var samples: [TransferSample] = []
     public var histogram = SizeHistogram()
-    /// How many files of the histogram were seen directly. The rest assumes the average size.
-    public var seenFiles = 0
     /// The source file that Finder has open. Usually not visible.
     public var sourceFile: String?
     /// Bytes read per physical disk during the copy, used to infer the source disk.
@@ -62,7 +60,7 @@ public struct FinderCopy: Identifiable, Codable, Sendable, Hashable {
             let dt = max(0, s.time - last); last = s.time
             // A gap without progress belongs to the phase before it.
             if s.rate > 0 || s.filesPerSecond > 0 {
-                small = s.filesPerSecond >= 2 && s.rate / s.filesPerSecond < Double(Diagnosis.smallFile)
+                small = Diagnosis.isSmallFilePhase(rate: s.rate, filesPerSecond: s.filesPerSecond)
             }
             if small { r.0 += dt; r.1 += s.filesPerSecond * dt; r.2 += s.rate * dt } else { r.3 += dt; r.4 += s.rate * dt }
         }

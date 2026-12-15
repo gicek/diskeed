@@ -4,11 +4,12 @@ public struct USBDevice: Identifiable, Hashable, Sendable {
     public let id: UInt64
     public let name: String
     public let vendor: String
-    public let vendorID: Int
-    public let productID: Int
-    public let linkBitsPerSecond: Double
+    public let vendorID: Int?
+    public let productID: Int?
+    /// Nil if the system does not report the speed of the link.
+    public let linkBitsPerSecond: Double?
     /// bcdUSB, for example 0x0320.
-    public let usbVersion: Int
+    public let usbVersion: Int?
     public let locationID: UInt32
     public let portKey: String?
     public let isHub: Bool
@@ -16,9 +17,18 @@ public struct USBDevice: Identifiable, Hashable, Sendable {
     /// The number of hubs between the Mac and the device.
     public let depth: Int
 
-    public var versionText: String { "USB \(usbVersion >> 8).\((usbVersion >> 4) & 0xF)" }
+    public var versionText: String? { usbVersion.map { "USB \($0 >> 8).\(($0 >> 4) & 0xF)" } }
+    /// Vendor and product, such as "05AC:1234".
+    public var idText: String? {
+        guard let vendorID, let productID else { return nil }
+        return String(format: "%04X:%04X", vendorID, productID)
+    }
     /// A SuperSpeed device that runs at high speed reports bcdUSB 0x0210, as the specification requires.
-    public var mayBeDowngraded: Bool { isStorage && linkBitsPerSecond <= 480e6 && usbVersion >= 0x0210 }
+    /// Without the speed or the version, nothing can be said.
+    public var mayBeDowngraded: Bool {
+        guard isStorage, let linkBitsPerSecond, let usbVersion else { return false }
+        return linkBitsPerSecond <= 480e6 && usbVersion >= 0x0210
+    }
 }
 
 public struct CableInfo: Hashable, Sendable {
@@ -27,10 +37,10 @@ public struct CableInfo: Hashable, Sendable {
     public let amps: Double?
     public let maxVolts: Int
     public let isActive: Bool
-    public let vendorID: Int
+    public let vendorID: Int?
 
     /// Decodes a USB Power Delivery cable VDO. The voltage bits only apply to passive cables.
-    public init(vdo: UInt32, vendorID: Int, isActive: Bool) {
+    public init(vdo: UInt32, vendorID: Int?, isActive: Bool) {
         speed = Speed(rawValue: Int(vdo & 0b111))
         switch (vdo >> 5) & 0b11 {
         case 1: amps = 3;
@@ -42,7 +52,7 @@ public struct CableInfo: Hashable, Sendable {
         self.vendorID = vendorID
     }
 
-    /// The maximum data rate of the whole cable, with both lanes.
+    /// The data rate that the cable is rated for. A Gen 2 cable carries 10 Gbps on each of its two lanes.
     public var bitsPerSecond: Double? {
         switch speed {
         case .usb2: 480e6
@@ -72,6 +82,8 @@ public struct PowerOption: Hashable, Sendable {
     public var text: String {
         String(format: "%gV\u{00A0}⎓\u{00A0}%.3gA", Double(milliVolts) / 1000, Double(milliAmps) / 1000)
     }
+    /// The power with at most one decimal, such as "7.5 W".
+    public var wattsText: String { String(format: "%g W", (Double(milliWatts) / 100).rounded() / 10) }
 }
 
 public struct PortInfo: Identifiable, Hashable, Sendable {
@@ -125,18 +137,21 @@ public struct PortInfo: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The fastest data link in use.
-    public var linkText: String? {
-        let active = active.filter { !restricted.contains($0) }
-        if active.contains("CIO") {
-            return ([Self.transportName("CIO")] + (thunderboltBits.map { [Fmt.bits($0)] } ?? [])).joined(separator: " · ")
-        }
-        if active.contains("USB3") { return (["USB 3"] + (usb3Rate.map { [$0] } ?? [])).joined(separator: " · ") }
+    /// The transports that are active and allowed.
+    public var usable: [String] { active.filter { !restricted.contains($0) } }
+
+    /// The fastest data link in use, and its speed if it is known.
+    public var link: (name: String, speed: String?)? {
+        let usable = usable
+        if usable.contains("CIO") { return (Self.transportName("CIO"), thunderboltBits.map(Fmt.bits)) }
+        if usable.contains("USB3") { return (Self.transportName("USB3"), usb3Rate) }
         // Some devices do not mark their USB 2 transport as active, although they are enumerated.
-        if active.contains("USB2") || devices.contains(where: { !$0.isHub }) { return "USB 2.0 · 480 Mbps" }
-        if active.contains("DisplayPort") { return "DisplayPort" }
+        if usable.contains("USB2") || devices.contains(where: { !$0.isHub }) { return (Self.transportName("USB2"), Fmt.bits(480e6)) }
+        if usable.contains("DisplayPort") { return ("DisplayPort", nil) }
         return nil
     }
+
+    public var linkText: String? { link.map { Fmt.list([$0.name] + [$0.speed].compactMap { $0 }) } }
 }
 
 public enum PortInspector {
@@ -156,9 +171,9 @@ public enum PortInspector {
                 id: e.id,
                 name: e.string("USB Product Name") ?? e.string("kUSBProductString") ?? e.name,
                 vendor: e.string("USB Vendor Name") ?? e.string("kUSBVendorString") ?? "",
-                vendorID: e.int("idVendor") ?? 0, productID: e.int("idProduct") ?? 0,
-                linkBitsPerSecond: Double(e.int("UsbLinkSpeed") ?? 0),
-                usbVersion: e.int("bcdUSB") ?? 0,
+                vendorID: e.int("idVendor"), productID: e.int("idProduct"),
+                linkBitsPerSecond: e.int("UsbLinkSpeed").flatMap { $0 > 0 ? Double($0) : nil },
+                usbVersion: e.int("bcdUSB"),
                 locationID: UInt32(truncatingIfNeeded: e.int("locationID") ?? 0),
                 portKey: path.map { ($0 as NSString).lastPathComponent },
                 isHub: isHub, isStorage: storage,
@@ -189,13 +204,11 @@ public enum PortInspector {
 
         var cables: [String: CableInfo] = [:]
         for e in RegEntry.services("IOPortTransportComponentCCUSBPDSOPp") {
+            // Product type 3 is a passive cable, 4 an active one. Without the type, the data cannot be decoded as a cable.
             guard let k = key(e), let m = e.dict("Metadata"), let v = m["VDOs"] as? [Data], v.count >= 4,
-                let vdo = dataUInt32(v[3])
+                let vdo = dataUInt32(v[3]), let type = (m["Product Type"] as? NSNumber)?.intValue, type == 3 || type == 4
             else { continue }
-            // Product type 3 is a passive cable, 4 an active one.
-            let type = (m["Product Type"] as? NSNumber)?.intValue ?? 3
-            guard type == 3 || type == 4 else { continue }
-            cables[k] = CableInfo(vdo: vdo, vendorID: (m["Vendor ID"] as? NSNumber)?.intValue ?? 0, isActive: type == 4)
+            cables[k] = CableInfo(vdo: vdo, vendorID: (m["Vendor ID"] as? NSNumber)?.intValue, isActive: type == 4)
         }
 
         func option(_ a: Any?) -> PowerOption? {

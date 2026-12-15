@@ -9,9 +9,63 @@ final class HardwareTests: XCTestCase {
         XCTAssertEqual(b.speed, .gen1); XCTAssertEqual(b.watts, 100)
     }
 
+    private func usb(speed: Double?, version: Int?, storage: Bool = true, vendor: Int? = 0x05AC, product: Int? = 0x12) -> USBDevice {
+        USBDevice(
+            id: 1, name: "Disk", vendor: "", vendorID: vendor, productID: product, linkBitsPerSecond: speed, usbVersion: version,
+            locationID: 0, portKey: nil, isHub: false, isStorage: storage, depth: 0)
+    }
+
+    /// A value that the system does not report is left out. It must not turn into a finding.
+    func testMissingUSBValuesAreLeftOut() {
+        XCTAssertTrue(usb(speed: 480e6, version: 0x0210).mayBeDowngraded)
+        XCTAssertFalse(usb(speed: 5e9, version: 0x0320).mayBeDowngraded)
+        XCTAssertFalse(usb(speed: 480e6, version: 0x0200).mayBeDowngraded, "A USB 2.0 device")
+        XCTAssertFalse(usb(speed: 480e6, version: 0x0210, storage: false).mayBeDowngraded)
+        XCTAssertFalse(usb(speed: nil, version: 0x0320).mayBeDowngraded, "Unknown speed")
+        XCTAssertFalse(usb(speed: 480e6, version: nil).mayBeDowngraded, "Unknown version")
+        XCTAssertEqual(usb(speed: nil, version: 0x0320).versionText, "USB 3.2"); XCTAssertNil(usb(speed: nil, version: nil).versionText)
+        XCTAssertEqual(usb(speed: nil, version: nil).idText, "05AC:0012"); XCTAssertNil(usb(speed: nil, version: nil, vendor: nil).idText)
+    }
+
+    func testPortLink() {
+        func port(_ active: [String], restricted: [String] = [], devices: [USBDevice] = [], thunderbolt: Double? = nil) -> PortInfo {
+            PortInfo(
+                key: "Port-USB-C@1", type: "USB-C", number: 1, connected: true, active: active, supported: [], flipped: nil, cable: nil,
+                usb3Rate: "10 Gbps", usb3Signaling: nil, thunderboltBits: thunderbolt, thunderboltMaxBits: nil, powerOptions: [],
+                activePower: nil, liquidDetected: false, overcurrentCount: 0, plugCount: 0, restricted: restricted, devices: devices)
+        }
+        XCTAssertEqual(port(["CC", "USB2", "USB3"]).linkText, "USB 3, 10 Gbps")
+        XCTAssertEqual(port(["CC", "USB2", "USB3"], restricted: ["USB3"]).link?.name, "USB 2.0", "A blocked transport is not in use")
+        XCTAssertEqual(port(["CIO", "USB3"], thunderbolt: 40e9).link?.speed, "40 Gbps")
+        XCTAssertNil(port(["CIO"]).link?.speed, "Unknown speed")
+        XCTAssertEqual(port(["CC"], devices: [usb(speed: nil, version: nil)]).link?.name, "USB 2.0")
+        XCTAssertNil(port(["CC"]).link); XCTAssertEqual(port(["DisplayPort"]).linkText, "DisplayPort")
+        XCTAssertEqual(PowerOption(milliVolts: 5000, milliAmps: 1500, milliWatts: 7500).wattsText, "7.5 W")
+        XCTAssertEqual(PowerOption(milliVolts: 20000, milliAmps: 5000, milliWatts: 100_000).wattsText, "100 W")
+    }
+
+    func testHelpersAddUpToTheirApp() {
+        func p(_ pid: Int32, _ path: String, _ read: Double) -> ProcessRate {
+            ProcessRate(pid: pid, name: (path as NSString).lastPathComponent, path: path, read: read, write: 0)
+        }
+        let app = "/Applications/A.app/Contents"
+        let list = [
+            p(30, app + "/Frameworks/H.app/Contents/MacOS/Helper", 30_000), p(20, app + "/MacOS/A", 30_000),
+            p(40, "/usr/bin/quiet", 40_000),
+            p(50, "/usr/bin/busy", 9e6),
+        ]
+        let groups = ProcessRate.grouped(list, limit: 8)
+        XCTAssertEqual(groups.map(\.name), ["busy", "A"], "Helpers that are slow alone count together, and the main process names them")
+        XCTAssertEqual(groups.last?.read, 60_000); XCTAssertEqual(groups.last?.pid, 20)
+        XCTAssertEqual(ProcessRate.grouped(list.reversed(), limit: 8), groups, "The order of the processes does not matter")
+        XCTAssertEqual(ProcessRate.grouped(list, limit: 1).map(\.name), ["busy"])
+    }
+
     func testLinks() {
         XCTAssertEqual(LinkInfo.usb(10e9)?.name, "USB 3.2 Gen 2")
         XCTAssertNil(LinkInfo.usb(0))
+        XCTAssertEqual(LinkInfo.usb(12e6)?.name, "USB 1.1"); XCTAssertEqual(LinkInfo.usb(480e6)?.name, "USB 2.0")
+        XCTAssertEqual(LinkInfo.usb(5e9)?.name, "USB 3.2 Gen 1"); XCTAssertEqual(LinkInfo.usb(20e9)?.name, "USB 3.2 Gen 2x2")
         XCTAssertEqual(LinkInfo.pcie(status: 0x43, tunnelled: true)!.ceiling, 3.938e9, accuracy: 1e7)
         XCTAssertNil(LinkInfo.pcie(status: 0xFFFF, tunnelled: false))
         XCTAssertEqual(PortInspector.thunderboltBits(speed: 2, width: 2), 80e9)

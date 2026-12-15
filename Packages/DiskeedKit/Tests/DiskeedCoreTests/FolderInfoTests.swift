@@ -3,7 +3,8 @@ import XCTest
 
 final class FolderInfoTests: DiskTestCase {
     func testFolderInfo() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("fs-info-\(UUID().uuidString)"), fm = FileManager.default
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("diskeed-info-\(UUID().uuidString)"),
+            fm = FileManager.default
         defer { try? fm.removeItem(at: root) }
         try fm.createDirectory(at: root.appendingPathComponent("süb/deep"), withIntermediateDirectories: true)
         try Data(count: 50_000).write(to: root.appendingPathComponent("süb/deep/a.JPG"))
@@ -35,5 +36,13 @@ final class FolderInfoTests: DiskTestCase {
         XCTAssertEqual(FolderInfo.kind("/Volumes/X/a/node_modules"), .code); XCTAssertEqual(FolderInfo.kind(d + "/Users/me/.cargo"), .code)
         XCTAssertEqual(FolderSummary.Kind.of("a.ts"), .code); XCTAssertEqual(FolderSummary.Kind.of("a.ts", size: 50_000_000), .video)
         XCTAssertEqual(FolderSummary.Kind.allCases.count, FolderSummary().kinds.count)
+    }
+
+    /// Saved breakdowns store the kinds by position, so the order is part of the format.
+    func testKindOrderIsStable() {
+        XCTAssertEqual(
+            FolderSummary.Kind.allCases,
+            [.image, .video, .audio, .document, .archive, .code, .app, .system, .sidecar, .trash, .other])
+        XCTAssertEqual(FolderSummary.Kind.allCases.map(\.rawValue), Array(0..<11))
     }
 }

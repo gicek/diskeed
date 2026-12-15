@@ -7,6 +7,18 @@ public struct TransferSample: Codable, Sendable, Identifiable, Hashable {
     public var id: Double { time }
 }
 
+extension [TransferSample] {
+    /// Half as many samples, each the average of two. This limits the chart of a long copy and keeps its totals.
+    func halved() -> [TransferSample] {
+        var out = stride(from: 0, to: count - 1, by: 2).map { i in
+            let a = self[i], b = self[i + 1]
+            return TransferSample(time: b.time, rate: (a.rate + b.rate) / 2, filesPerSecond: (a.filesPerSecond + b.filesPerSecond) / 2)
+        }
+        if count % 2 == 1, let last { out.append(last) }
+        return out
+    }
+}
+
 public struct TransferStatus: Sendable {
     public enum Phase: Sendable {
         case preparing, copying, flushing, verifying, finished, cancelled, failed
@@ -23,6 +35,8 @@ public struct TransferStatus: Sendable {
             }
         }
     }
+    public init() {}
+
     public var phase = Phase.copying
     public var paused = false
     public var bytesDone: Int64 = 0

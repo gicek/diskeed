@@ -50,7 +50,7 @@ final class FinderCopyTests: DiskTestCase {
     }
 
     func testOpenFilesListsOwnDescriptors() throws {
-        let u = FileManager.default.temporaryDirectory.appendingPathComponent("fs-open-\(UUID().uuidString)")
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("diskeed-open-\(UUID().uuidString)")
         try Data([1]).write(to: u); defer { try? FileManager.default.removeItem(at: u) }
         let h = try FileHandle(forReadingFrom: u); defer { try? h.close() }
         XCTAssertTrue(Processes.openFiles(getpid()).contains { $0.hasSuffix(u.lastPathComponent) })
