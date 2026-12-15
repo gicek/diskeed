@@ -42,7 +42,7 @@ The sidebar lists five pages and every mounted disk.
 
 ### Transfer
 
-Before a copy, the page shows problems that prevent it, warnings and the estimated time. During the copy, it compares the current speed with the speed that is reasonable for the files being copied, and names the likely cause of a difference. Afterwards it lists failed files.
+Before a copy, the page shows problems that prevent it, warnings and the estimated time. During the copy, it compares the current speed with the speed that is reasonable for the files being copied, and names the likely cause of a difference. Afterwards it lists failed files, below the charts, so that a growing list does not move them.
 
 Files with the same name are handled in one of three ways:
 

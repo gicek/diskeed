@@ -37,7 +37,7 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 
 - Copy, never move. Never change or delete a source file. Delete only through Move to Trash, after a confirmation.
 - Write to a temporary file and rename it when complete. Never overwrite by default.
-- Open no network connections. Neither read nor show serial numbers.
+- Send nothing over the network. Neither read nor show serial numbers.
 - The Finder extension only collects paths. Requests must pass `CopyRequest.take`, so that a web page cannot start a copy.
 
 ## Texts

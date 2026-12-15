@@ -27,16 +27,16 @@ The project uses Swift 6 with complete concurrency checking and has no third-par
 `CopyPlanner` lists the sources and separates problems, which prevent the copy, from warnings. `CopyEngine` then guarantees:
 
 - **Sources are only read.** A copy into its own source is refused, and folders that are symbolic links at the destination are not followed. A source that changes while it is copied is reported as failed.
-- **A file is complete or absent.** Data goes to a temporary `.diskeed-part` file, which is renamed when complete. Unless the user chose to overwrite, the rename does not replace an existing file.
-- **One bad file does not stop the copy.** A full, read-only or disconnected destination does.
+- **A file is complete or absent.** Data goes to a temporary `.diskeed-part` file, which is renamed when complete. Unless the user chose to overwrite, the rename does not replace an existing file. Where the volume cannot rename without replacing, workers reserve the name they picked, so that two of them never choose the same numbered name. Temporary files that an interrupted copy left behind are removed from the folders of the next copy once they are an hour old.
+- **One bad file does not stop the copy.** A folder whose name is taken by a file is reported once, and its content is left out. A full, read-only or disconnected destination ends the copy, and so does a symbolic link in the place of a folder or a failed synchronization.
 - **Retry works per file.** An interrupted file starts over.
-- **Metadata is kept** where the destination supports it: times, permissions, extended attributes, ACLs and symbolic links.
+- **Metadata is kept** where the destination supports it: times, permissions, extended attributes, ACLs and symbolic links. Permissions are also kept when the user leaves out metadata files. A symbolic link is created with its target only, without its own times and attributes.
 
 The list of items exists only until the copy ends. The result page uses the totals, and Retry lists the sources again.
 
-The volume is synchronized before the copy is reported as finished. Verification reads the files written in this run again and compares SHA-256 values. Skipped and cloned files are not verified.
+The volume is synchronized before the copy is reported as finished. If that fails, the copy fails. Verification reads the files written in this run again and compares SHA-256 values. Skipped and cloned files are not verified.
 
-Files on the same APFS volume are cloned. Otherwise, files under 64 MB are copied by eight workers, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
+Files are cloned if all sources are on the APFS volume of the destination. Sources on several volumes are handled per source: the planner looks up the name form and the metadata support for each of them and adds up the space they need. Otherwise, files under 64 MB are copied by eight workers, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
 
 `fcopyfile` writes an extra `._` file per file on exFAT, which halves the speed for small files. Files without metadata worth keeping therefore get only their times and permissions set. Existing `._` files are recognized by their AppleDouble header and left out, since macOS recreates them.
 
@@ -81,11 +81,11 @@ Apple does not document this behavior, so it can change with a macOS update.
 
 ## Space
 
-`SpaceScanner` reads directories with `getattrlistbulk` on eight threads. Each thread finishes one directory before it opens the next, because nested reads can repeat entries endlessly on SMB volumes. Only folders and files of at least 20 MB stay in memory. Hard links count once, other volumes are not entered, and iCloud files are not downloaded. The startup disk is scanned at `/System/Volumes/Data`, where each file appears once.
+`SpaceScanner` reads directories with `getattrlistbulk` on eight threads. Each thread finishes one directory before it opens the next, because nested reads can repeat entries endlessly on SMB volumes. Only folders and files of at least 20 MB stay in memory. Hard links count once, in the folder that was read first. When that link is deleted or moved away, another known link takes over its size. A volume mounted inside the folder is not entered, and iCloud files are not downloaded. The startup disk is scanned at `/System/Volumes/Data`, where each file appears once.
 
-FSEvents keeps the result current. A saved scan contains the last event ID, so reopening it replays only later changes. Ten seconds after the page is closed, the index is saved and unloaded, and it is loaded again when the page opens. An index that cannot be saved stays in memory.
+FSEvents keeps the result current. A saved scan contains the last event ID, so reopening it replays only later changes. Ten seconds after the page is closed, the index is saved and unloaded, and it is loaded again when the page opens. An index is not saved while it catches up with past changes, and one that cannot be saved stays in memory until the next attempt.
 
-`FolderInfo` counts content types for the info panel and the storage bar, by location first and file extension second. For the storage bar, `BreakdownModel` runs it in the background when a disk's content changed noticeably or the result is a day old. It gives way to copies, scans and benchmarks, and stops before a disk is ejected. The startup disk is included only with Full Disk Access, which avoids a series of permission prompts.
+`FolderInfo` counts content types for the info panel and the storage bar, by location first and file extension second. For the storage bar, `BreakdownModel` runs it in the background when `BreakdownPolicy` finds that a disk's used space changed by 5 GB or 1%, or that the result is a day old. Low Power Mode pauses this. A background count gives way to copies, scans and benchmarks within a second, while a count that the user started goes on. Every count, scan and info panel on a disk stops before the disk is ejected. The startup disk is included only with Full Disk Access, which avoids a series of permission prompts.
 
 ## Hardware
 
@@ -103,7 +103,7 @@ Volumes and ports are read on their own queue, because a server that answers slo
 
 `NetworkInspector` finds the interface by connecting a UDP socket to the address, which looks up the route and sends nothing. `NetworkLink` is separate from `VolumeInfo`, because the speed of Wi-Fi changes all the time and would otherwise change the identity of saved benchmarks. The name of the Wi-Fi network is not read, since it needs access to the location.
 
-Most port fields are undocumented and vary by Mac and macOS version. A missing field is left out of the interface.
+Most port fields are undocumented and vary by Mac and macOS version. A missing field is left out of the interface: a USB device without a reported speed or version shows neither, and is not rated as too slow.
 
 ## Benchmark
 
@@ -111,7 +111,7 @@ The tests bypass the system cache, include the final flush in sequential write t
 
 ## Finder requests
 
-The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy.
+The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy. A program that runs as the user can write the pasteboard and thereby request a copy, as it could copy files by itself. The request is not a privilege boundary.
 
 The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu.
 
@@ -138,7 +138,7 @@ Settings are in `UserDefaults`. Everything else is in `~/Library/Application Sup
 | `benchmarks.json` | The last 200 benchmarks |
 | `finder-copies.json` | The last 50 Finder copies, with file names and paths |
 | `breakdowns.json` | Content types per disk |
-| `scans/*.scan` | Saved scans. A damaged or outdated one is ignored, and the folder is scanned again |
+| `scans/*.scan` | Saved scans, in a binary format with a version mark. A damaged one or one of another version is ignored, and the folder is scanned again |
 
 A damaged JSON file is kept with the extension `.damaged`, and Diskeed starts with an empty one.
 

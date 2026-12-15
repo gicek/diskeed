@@ -49,7 +49,7 @@ In the app, Settings turns on the Finder menu and leads to Full Disk Access, whi
 
 ## Privacy and safety
 
-- Diskeed makes no network connections and collects no data. History and caches stay in `~/Library/Application Support/Diskeed/`.
+- Diskeed sends nothing over the network and collects no data. History and caches stay in `~/Library/Application Support/Diskeed/`.
 - It copies and never moves. Source files are never changed, and existing files are kept unless you choose to overwrite them.
 - The only way to delete your files in Diskeed is Move to Trash, which asks first.
 
