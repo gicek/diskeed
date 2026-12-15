@@ -47,7 +47,7 @@ open: project ## Open the project in Xcode
 
 build: project ## Build the debug app to build/debug
 	xcodebuild -project $(PROJECT) -scheme Diskeed -configuration Debug \
-		-destination 'platform=macOS,arch=$(shell uname -m)' -derivedDataPath $(DERIVED_DATA) $(XCODEBUILD_FLAGS) build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath $(DERIVED_DATA) $(XCODEBUILD_FLAGS) build
 	@rm -rf $(DEBUG_APP) && mkdir -p $(dir $(DEBUG_APP)) && ditto $(DERIVED_APP) $(DEBUG_APP)
 	@pluginkit -r $(CURDIR)/$(DERIVED_APP)/$(APPEX) 2>/dev/null || true
 	@rm -rf $(DERIVED_APP); scripts/unregister_apps.sh $(DERIVED_DATA)

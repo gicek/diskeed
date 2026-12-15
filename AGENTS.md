@@ -9,7 +9,7 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 | Product | Diskeed, a native macOS disk tool |
 | Targets | `Diskeed` (`Diskeed/`), `DiskeedFinderExtension` (`FinderExtension/`), `diskeed-cli` (`cli/`) |
 | Library | `DiskeedCore` and its tests, in `Packages/DiskeedKit/` |
-| Platform | macOS 26+, Swift 6 with complete concurrency checking |
+| Platform | macOS 26+ on Apple silicon, Swift 6 with complete concurrency checking |
 | Languages | Interface: English (source), Simplified and Traditional Chinese. Code, comments and documents: English |
 | Dependencies | Sparkle, for updates (pinned in `project.yml`). Otherwise system frameworks only |
 | Distribution | Notarized DMG and zip on GitHub Releases (`make dist`, `make publish`). Updates through Sparkle |

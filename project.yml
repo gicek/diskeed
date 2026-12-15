@@ -28,6 +28,8 @@ packages:
 
 settings:
   base:
+    # Apple silicon only. macOS 26 is the last version for Intel Macs, and none of the hardware reads are tested there.
+    ARCHS: arm64
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_EMIT_LOC_STRINGS: YES

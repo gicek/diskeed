@@ -179,6 +179,11 @@ for bundle in $nested; do
   entitlements=$(codesign -d --entitlements - --xml "$bundle" 2>/dev/null)
   [[ $entitlements != *get-task-allow* ]] || fail "${bundle:t}: the get-task-allow entitlement must not ship."
 done
+# Diskeed is built for Apple silicon only.
+for binary in "$app/Contents/MacOS/Diskeed" "$app/Contents/MacOS/diskeed-cli" \
+  "$app/Contents/PlugIns/DiskeedFinderExtension.appex/Contents/MacOS/DiskeedFinderExtension"; do
+  [[ $(lipo -archs "$binary") == arm64 ]] || fail "${binary:t} is not built for arm64 only."
+done
 details=$(codesign -dvv "$app" 2>&1)
 identity=$(sed -n '/^Authority=/{s///p;q;}' <<< "$details")
 
