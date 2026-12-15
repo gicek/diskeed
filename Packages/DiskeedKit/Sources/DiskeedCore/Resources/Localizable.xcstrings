@@ -1567,6 +1567,38 @@
         }
       }
     },
+    "The data could not be written to the disk" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将数据写入磁盘"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將資料寫入磁碟"
+          }
+        }
+      }
+    },
+    "The destination folder was not found." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到目标文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到目標檔案夾。"
+          }
+        }
+      }
+    },
     "The destination has a symbolic link at “%@”" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1579,6 +1611,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目標位置的「%@」是符號連結"
+          }
+        }
+      }
+    },
+    "The destination has an item named “%@” that is not a folder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标位置已有名为“%@”的项目，但它不是文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標位置已有名為「%@」的項目，但它不是檔案夾。"
           }
         }
       }
@@ -1611,6 +1659,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目標位置已中斷連線"
+          }
+        }
+      }
+    },
+    "The destination is not a folder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标位置不是文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標位置不是檔案夾。"
           }
         }
       }
@@ -1749,6 +1813,22 @@
         }
       }
     },
+    "The folder could not be created" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法製作檔案夾"
+          }
+        }
+      }
+    },
     "The folder could not be opened" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1857,6 +1937,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法打開來源檔案"
+          }
+        }
+      }
+    },
+    "The source is no longer available" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源位置已断开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來源位置已中斷連線"
           }
         }
       }
@@ -2327,6 +2423,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "約 %@"
+          }
+        }
+      }
+    },
+    "an item with this name is not a folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有同名项目，但它不是文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有同名項目，但它不是檔案夾"
           }
         }
       }

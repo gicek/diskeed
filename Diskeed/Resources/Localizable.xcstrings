@@ -135,28 +135,6 @@
         }
       }
     },
-    "%@, limit %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, limit %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@，上限 %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@，上限 %2$@"
-          }
-        }
-      }
-    },
     "%@: theoretical limit %@" : {
       "localizations" : {
         "en" : {
@@ -3273,6 +3251,22 @@
         }
       }
     },
+    "Network" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網路"
+          }
+        }
+      }
+    },
     "Network Interface" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3285,22 +3279,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網路介面"
-          }
-        }
-      }
-    },
-    "Network · %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网络 · %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "網路 · %@"
           }
         }
       }
@@ -4444,6 +4422,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Finder 中按右鍵點按檔案或檔案夾，可查看佔用空間、拷貝到其他磁碟；按右鍵點按外接磁碟可測速。"
+          }
+        }
+      }
+    },
+    "Runs slower than the device supports" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行速度低于设备支持的速度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運作速度低於裝置支援的速度"
           }
         }
       }
@@ -5619,6 +5613,22 @@
         }
       }
     },
+    "Wait until the running copy is finished. It would distort the result." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请等待正在进行的拷贝完成，否则测试结果会失真。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請等待正在進行的拷貝完成，否則測試結果會失真。"
+          }
+        }
+      }
+    },
     "Waiting" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5775,6 +5785,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用中"
+          }
+        }
+      }
+    },
+    "limit %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上限 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上限 %@"
           }
         }
       }
