@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(SettingKey.menuBarTransfer) private var menuBarTransfer = true
     @AppStorage(SettingKey.verify) private var verify = false
     @AppStorage(SettingKey.omitMetadataFiles) private var omitMetadataFiles: Bool?
+    @AppStorage(SettingKey.keepSystemFiles) private var keepSystemFiles = false
     @State private var login = LoginItem.isEnabled
     @State private var loginError: String?
     @State private var finderMenu = FIFinderSyncController.isExtensionEnabled
@@ -66,6 +67,12 @@ struct SettingsView: View {
                     Text("Mac metadata")
                     Text(
                         "Disks such as exFAT cannot store tags, download sources and custom icons. macOS puts them in extra “._” files there."
+                    )
+                }
+                Toggle(isOn: Binding(get: { !keepSystemFiles }, set: { keepSystemFiles = !$0 })) {
+                    Text("Leave out .DS_Store and similar files")
+                    Text(
+                        "macOS creates them to remember how a folder looks. They are left out of copies to external disks and network volumes."
                     )
                 }
             }

@@ -9,5 +9,7 @@ enum SettingKey {
     static let verify = "verify"
     /// Without a value, Diskeed asks when the ._ files would take up a lot of space.
     static let omitMetadataFiles = "omitMetadataFiles"
+    /// Without a value, files such as .DS_Store are left out of copies to external disks and network volumes.
+    static let keepSystemFiles = "keepSystemFiles"
     static let spaceInspector = "spaceInspector"
 }

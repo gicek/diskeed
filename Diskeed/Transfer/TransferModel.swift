@@ -81,9 +81,12 @@ final class TransferModel {
         guard !sources.isEmpty, let destination else { isPlanning = false; autoStart = false; return }
         isPlanning = true
         let s = sources.map(\.path), d = destination.path, vols = AppModel.shared.volumes, box = planToken
+        let systemFiles: SystemFiles.Handling = UserDefaults.standard.bool(forKey: SettingKey.keepSystemFiles) ? .keep : .automatic
         DispatchQueue.global(qos: .userInitiated).async {
             // Right after launch, the list can still be empty. Without it, the copy would treat a network volume like a disk.
-            let p = CopyPlanner.plan(sources: s, destination: d, volumes: vols.isEmpty ? VolumeInspector.all() : vols) {
+            let p = CopyPlanner.plan(
+                sources: s, destination: d, volumes: vols.isEmpty ? VolumeInspector.all() : vols, systemFiles: systemFiles
+            ) {
                 box.current != token
             }
             DispatchQueue.main.async {

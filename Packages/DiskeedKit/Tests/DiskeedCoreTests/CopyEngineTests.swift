@@ -126,6 +126,46 @@ final class CopyEngineTests: DiskTestCase {
         XCTAssertTrue(fm.fileExists(atPath: tmp + "/dst/src/ok")); assertNoParts()
     }
 
+    func testLeavesOutSystemFiles() throws {
+        try write("src/.DS_Store", 10); try write("src/sub/.DS_Store", 10); try write("src/sub/.localized", 0)
+        try write("src/.Spotlight-V100/Store-V2/index", 10); try write("src/sub/.DS_Store.txt", 10); try write("src/.hidden", 10)
+        try write("src/sub/a", 10)
+        func plan(_ handling: SystemFiles.Handling, source: String = "/src") -> CopyPlan {
+            CopyPlanner.plan(sources: [tmp + source], destination: tmp + "/dst", volumes: [], systemFiles: handling)
+        }
+        let kept = plan(.keep)
+        XCTAssertEqual(kept.files.count, 7); XCTAssertEqual(kept.systemFilesLeftOut, 0)
+        let p = plan(.leaveOut)
+        XCTAssertEqual(Set(p.files.map(\.relative)), ["src/sub/.DS_Store.txt", "src/.hidden", "src/sub/a"])
+        XCTAssertEqual(Set(p.directories.map(\.relative)), ["src", "src/sub"])
+        XCTAssertEqual(p.systemFilesLeftOut, 4, "a folder counts once")
+        XCTAssertEqual(p.totalBytes, 30)
+        // Chosen by itself, such a file is copied.
+        XCTAssertEqual(plan(.leaveOut, source: "/src/.DS_Store").files.map(\.relative), [".DS_Store"])
+        XCTAssertEqual(CopyEngine(plan: p).run().phase, .finished)
+        XCTAssertEqual(Set(try fm.subpathsOfDirectory(atPath: tmp + "/dst/src")), ["sub", "sub/.DS_Store.txt", ".hidden", "sub/a"])
+        // Without a known destination, as here, nothing is left out by default.
+        XCTAssertEqual(plan(.automatic).systemFilesLeftOut, 0)
+    }
+
+    func testSystemFilesStayOnBuiltInDisks() {
+        func volume(_ kind: VolumeInfo.Kind) -> VolumeInfo {
+            VolumeInfo(
+                path: "/Volumes/X", name: "X", kind: kind, fileSystem: "exfat", total: 1000, available: 500, blockSize: 4096,
+                readOnly: false, bsdName: nil, wholeDisk: nil, model: nil, protocolName: "", link: nil, portKey: nil, usb: nil,
+                viaHub: false, uuid: nil)
+        }
+        for kind in [VolumeInfo.Kind.external, .network, .diskImage] {
+            XCTAssertTrue(SystemFiles.leavesOut(.automatic, destination: volume(kind)))
+            XCTAssertFalse(SystemFiles.leavesOut(.keep, destination: volume(kind)))
+        }
+        XCTAssertFalse(SystemFiles.leavesOut(.automatic, destination: volume(.internalDisk)))
+        XCTAssertTrue(SystemFiles.leavesOut(.leaveOut, destination: volume(.internalDisk)))
+        XCTAssertFalse(SystemFiles.leavesOut(.automatic, destination: nil))
+        XCTAssertTrue(SystemFiles.contains(".DS_Store")); XCTAssertFalse(SystemFiles.contains(".ds_store"))
+        XCTAssertFalse(SystemFiles.contains("DS_Store")); XCTAssertFalse(SystemFiles.contains(".gitignore"))
+    }
+
     func testPlannerNamesTheProblem() throws {
         try write("src/a/b", 1); try write("file", 1)
         func problems(_ source: String, _ destination: String) -> [String] {

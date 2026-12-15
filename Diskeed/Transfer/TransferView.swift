@@ -278,6 +278,7 @@ private struct SetupView: View {
             parts.append(String(localized: "expected average \(Fmt.rate(e.expectedRate))"))
         }
         if p.conflicts > 0 { parts.append(String(localized: "\(p.conflicts) with the same name")) }
+        if p.systemFilesLeftOut > 0 { parts.append(String(localized: "\(p.systemFilesLeftOut) system files left out")) }
         return Fmt.list(parts)
     }
 }

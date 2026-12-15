@@ -38,6 +38,8 @@ public struct CopyPlan: Sendable {
     public var conflicts = 0
     public var datalessBytes: Int64 = 0
     public var datalessCount = 0
+    /// Items such as `.DS_Store` that the plan leaves out. A folder counts once, whatever it contains.
+    public var systemFilesLeftOut = 0
     /// Expected space on the destination, rounded up to clusters.
     public var allocatedBytes: Int64 = 0
     /// Empty if the destination stores metadata itself.
@@ -70,7 +72,7 @@ public enum CopyPlanner {
     }
 
     public static func plan(
-        sources: [String], destination: String, volumes: [VolumeInfo],
+        sources: [String], destination: String, volumes: [VolumeInfo], systemFiles: SystemFiles.Handling = .automatic,
         isCancelled: () -> Bool = { false }
     ) -> CopyPlan {
         var p = CopyPlan()
@@ -82,6 +84,8 @@ public enum CopyPlanner {
         p.targetVolume = volume(p.destination)
         p.sourceVolume = sources.first.flatMap(volume)
         let targetIsSMB = p.targetVolume?.fileSystem == "smbfs"
+        // Only inside folders. A source that the user chose by itself is always copied.
+        let leavesOutSystemFiles = SystemFiles.leavesOut(systemFiles, destination: p.targetVolume)
         let reader = BulkReader()
         let cluster = Int64(max(512, p.targetVolume?.blockSize ?? 4096))
         let countsMetadata = !supportsExtendedAttributes(p.destination)
@@ -155,6 +159,7 @@ public enum CopyPlanner {
                     let entries = try reader.list(dir)
                     let siblings = splitsMetadata ? Set(entries.map(\.name)) : []
                     for e in entries {
+                        if leavesOutSystemFiles, SystemFiles.contains(e.name) { p.systemFilesLeftOut += 1; continue }
                         // macOS merges a ._ file when it reads the main file.
                         if e.kind == .file, e.name.hasPrefix("._"), siblings.contains(String(e.name.dropFirst(2))),
                             isAppleDouble(dir + "/" + e.name)

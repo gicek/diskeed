@@ -32,6 +32,8 @@ The project uses Swift 6 with complete concurrency checking and has no third-par
 - **Retry works per file.** An interrupted file starts over.
 - **Metadata is kept** where the destination supports it: times, permissions, extended attributes, ACLs and symbolic links. Permissions are also kept when the user leaves out metadata files. A symbolic link is created with its target only, without its own times and attributes.
 
+`SystemFiles` names the files that macOS creates for itself: `.DS_Store` and `.localized` in any folder, and at the root of a volume the Spotlight index, the event log, the Trash and the storage of versions. The planner leaves them out of folders unless the destination is a built-in disk, and counts them.
+
 The list of items exists only until the copy ends. The result page uses the totals, and Retry lists the sources again.
 
 The volume is synchronized before the copy is reported as finished. If that fails, the copy fails. Verification reads the files written in this run again and compares SHA-256 values. Skipped and cloned files are not verified.

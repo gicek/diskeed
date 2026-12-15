@@ -30,7 +30,7 @@ struct Command {
         case "scan": check(values: 1...1, options: ["--watch"]); scan()
         case "bench": check(values: 1...3); bench()
         case "copy":
-            check(values: 2...Int.max, options: ["--verify", "--overwrite", "--skip", "--no-metadata-files"])
+            check(values: 2...Int.max, options: ["--verify", "--overwrite", "--skip", "--no-metadata-files", "--keep-system-files"])
             copy()
         default: usage()
         }
@@ -47,7 +47,7 @@ struct Command {
               info <item>...                     size, content types and largest items
               scan <folder> [--watch]            used space of a folder
               bench <volume> [GB] [sustained GB] benchmark a disk
-              copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files]
+              copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files] [--keep-system-files]
             """)
         exit(64)
     }
@@ -190,10 +190,16 @@ struct Command {
     private func copy() {
         if options.isSuperset(of: ["--overwrite", "--skip"]) { usage() }
         let paths = values.map(absolute)
-        let plan = CopyPlanner.plan(sources: paths.dropLast(), destination: paths[paths.count - 1], volumes: VolumeInspector.all())
+        let plan = CopyPlanner.plan(
+            sources: paths.dropLast(), destination: paths[paths.count - 1], volumes: VolumeInspector.all(),
+            systemFiles: options.contains("--keep-system-files") ? .keep : .automatic)
         for w in plan.warnings { print("warning: \(w)") }
         guard plan.isReady else { fail(plan.problems.isEmpty ? "There is nothing to copy." : plan.problems.joined(separator: "\n       ")) }
         print("\(plan.files.count) files, \(Fmt.bytes(plan.totalBytes)), \(plan.conflicts) with the same name")
+
+        if plan.systemFilesLeftOut > 0 {
+            print("note: \(plan.systemFilesLeftOut) system files such as .DS_Store are left out. --keep-system-files copies them")
+        }
 
         let metadata = plan.splitMetadata
         if metadata.items > 0, !options.contains("--no-metadata-files") {

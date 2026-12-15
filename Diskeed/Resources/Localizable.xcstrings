@@ -659,6 +659,40 @@
         }
       }
     },
+    "%lld system files left out" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "省略 %lld 个系统文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過 %lld 個系統檔案"
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld system file left out"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld system files left out"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld transfers" : {
       "localizations" : {
         "en" : {
@@ -2959,6 +2993,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不帶"
+          }
+        }
+      }
+    },
+    "Leave out .DS_Store and similar files" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "省略 .DS_Store 这类文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過 .DS_Store 這類檔案"
           }
         }
       }
@@ -5881,6 +5931,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上限 %@"
+          }
+        }
+      }
+    },
+    "macOS creates them to remember how a folder looks. They are left out of copies to external disks and network volumes." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 用这些文件记录文件夹的显示方式。复制到外置磁盘和网络宗卷时会省略它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 用這些檔案記錄檔案夾的顯示方式。拷貝到外接磁碟和網路卷宗時會略過它們。"
           }
         }
       }
