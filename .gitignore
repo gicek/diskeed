@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# Generated from project.yml (make project)
+*.xcodeproj/
+Diskeed/Info.plist
+FinderExtension/Info.plist
+FinderExtension/FinderExtension.entitlements
+
+# Build output
+build/
+DerivedData/
+xcuserdata/
+.build/
+.swiftpm/
+
+# Local signing settings (template: Config/Diskeed.local.xcconfig.example)
+Config/*.local.xcconfig

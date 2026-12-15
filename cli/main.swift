@@ -1,0 +1,231 @@
+import DiskeedCore
+import Foundation
+
+// The output is always in English, so that scripts can rely on it. This must come before any text is looked up.
+UserDefaults.standard.setVolatileDomain(["AppleLanguages": ["en"], "AppleLocale": "en_US"], forName: UserDefaults.argumentDomain)
+setvbuf(stdout, nil, _IOLBF, 0)
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let command = Command(arguments)
+command.run()
+
+struct Command {
+    private let name: String?
+    private let values: [String]
+    private let options: Set<String>
+
+    init(_ arguments: [String]) {
+        name = arguments.first
+        values = arguments.dropFirst().filter { !$0.hasPrefix("--") }
+        options = Set(arguments.dropFirst().filter { $0.hasPrefix("--") })
+    }
+
+    func run() {
+        switch name {
+        case "ports": check(); ports()
+        case "volumes": check(); volumes()
+        case "activity": check(); activity()
+        case "finder": check(); finder()
+        case "info": check(values: 1...Int.max); info()
+        case "scan": check(values: 1...1, options: ["--watch"]); scan()
+        case "bench": check(values: 1...3); bench()
+        case "copy":
+            check(values: 2...Int.max, options: ["--verify", "--overwrite", "--skip", "--no-metadata-files"])
+            copy()
+        default: usage()
+        }
+    }
+
+    private func usage() -> Never {
+        print(
+            """
+            Usage: diskeed-cli <command>
+              ports                              ports, cables and devices
+              volumes                            volumes, protocols and links
+              activity                           live throughput for 5 seconds
+              finder                             watch Finder copies (Ctrl-C to stop)
+              info <item>...                     size, content types and largest items
+              scan <folder> [--watch]            used space of a folder
+              bench <volume> [GB] [sustained GB] benchmark a disk
+              copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files]
+            """)
+        exit(64)
+    }
+
+    private func fail(_ message: String) -> Never {
+        FileHandle.standardError.write(Data("error: \(message)\n".utf8))
+        exit(1)
+    }
+
+    /// Rejects missing arguments and unknown options, so that a misspelled option is never ignored.
+    private func check(values count: ClosedRange<Int> = 0...0, options known: Set<String> = []) {
+        if !count.contains(values.count) || !options.isSubset(of: known) { usage() }
+    }
+
+    private func number(_ index: Int, default fallback: Int64) -> Int64 {
+        guard values.indices.contains(index) else { return fallback }
+        guard let n = Int64(values[index]), (0...10_000).contains(n) else { usage() }
+        return n
+    }
+
+    // MARK: Hardware
+
+    private func ports() {
+        for p in PortInspector.ports() {
+            print("● \(p.title)  \(p.connected ? "connected" : "idle")  \(p.linkText ?? "")")
+            print("    protocols: \(list(p.active.map(PortInfo.transportName))) of \(list(p.supported.map(PortInfo.transportName)))")
+            if let bits = p.thunderboltMaxBits { print("    Thunderbolt limit: \(Fmt.bits(bits))") }
+            if let c = p.cable { print("    cable: \(c.speedText) \(c.watts.map { "\($0) W" } ?? "")") }
+            if let w = p.activePower { print("    power: \(w.text) = \(w.milliWatts / 1000) W") }
+            if !p.powerOptions.isEmpty { print("    charger: \(list(p.powerOptions.map(\.text)))") }
+            for d in p.devices {
+                let indent = String(repeating: "  ", count: d.depth)
+                print("    \(indent)└ \(d.name) \(Fmt.bits(d.linkBitsPerSecond)) \(d.versionText)\(d.isStorage ? " [storage]" : "")")
+            }
+            show(Diagnosis.port(p))
+        }
+    }
+
+    private func volumes() {
+        let ports = PortInspector.ports(), volumes = VolumeInspector.all(), networks = NetworkInspector().links(volumes)
+        for v in volumes {
+            let space = "\(Fmt.bytes(v.used)) of \(Fmt.bytes(v.total))"
+            print("● \(v.name) [\(v.path)] \(v.kind.rawValue) \(v.fileSystemName), cluster \(v.blockSize), \(space)")
+            print("    disk \(v.wholeDisk ?? "-") \(v.model ?? "-"), protocol \(v.protocolTitle), link \(v.link?.title ?? "-")")
+            print("    port \(v.portTitle ?? "-")\(v.viaHub ? ", through a hub" : "")")
+            if let n = networks[v.id] {
+                var facts = [n.title, n.bitsPerSecond.map(Fmt.bits), n.smbVersion]
+                if case .wifi(let w) = n.medium {
+                    facts += [w.band, w.channel.map { "channel \($0)" }, w.width.map { "\($0) MHz" }, w.signal.map { "signal \($0) dBm" }]
+                }
+                print("    network \(n.interface) to \(n.server), \(list(facts.compactMap { $0 }))")
+            }
+            show(Diagnosis.volume(v, port: ports.first { $0.key == v.portKey }))
+        }
+    }
+
+    private func activity() {
+        let sampler = ActivitySampler()
+        _ = sampler.disks()
+        _ = sampler.processes()
+        for _ in 0..<5 {
+            sleep(1)
+            let disks = sampler.disks().filter { $0.value.total > 0 }.sorted { $0.key < $1.key }
+            print(disks.map { "\($0.key) \(rates($0.value.read, $0.value.write))" }.joined(separator: " | "))
+            for p in sampler.processes(limit: 4) { print("    \(p.name) \(rates(p.read, p.write))") }
+        }
+    }
+
+    // MARK: Content
+
+    private func info() {
+        let job = FolderInfo(paths: values.map(absolute))
+        job.run()
+        let s = job.summary
+        print("\(Fmt.bytes(s.allocated)) on disk, \(Fmt.bytes(s.logical)) of content")
+        print("\(s.files) files, \(s.folders) folders, \(s.denied) unreadable, \(seconds(s.seconds))")
+        for share in KindShare.all(s.kinds) { print("  \(Fmt.bytes(share.bytes))\t\(share.kind.title)") }
+        print("Largest items:")
+        for c in s.largest { print("  \(Fmt.bytes(c.allocated))\t\(c.name)") }
+    }
+
+    private func scan() {
+        guard let scanner = SpaceScanner(root: DataVolume.scanRoot(absolute(values[0]))) else { fail("The folder could not be opened.") }
+        _ = scanner.scan()
+        @Sendable func show() {
+            let p = scanner.progress
+            print("\(Fmt.bytes(p.allocated))  \(p.files) files, \(p.directories) folders, \(p.denied) unreadable, \(seconds(p.seconds))")
+        }
+        show()
+        for i in scanner.contents(scanner.root).prefix(12) { print("  \(Fmt.bytes(i.allocated))\t\(i.name)\(i.isDirectory ? "/" : "")") }
+        guard options.contains("--watch") else { return }
+        scanner.onChange = { show() }
+        RunLoop.main.run()
+    }
+
+    // MARK: Speed
+
+    private func bench() {
+        guard let volume = VolumeInspector.volume(for: absolute(values[0])) else { fail("The volume was not found.") }
+        let size = max(1, number(1, default: 1)), sustained = number(2, default: 0)
+        do {
+            let r = try Benchmark(volume: volume, size: size << 30, sustainedBytes: sustained * 1_000_000_000) { _ in }.run()
+            print("\(volume.name) · \(LinkInfo.displayName(r.linkName))")
+            print("  sequential   \(rates(r.seqRead, r.seqWrite))")
+            print(
+                "  random 4K    read \(Int(r.randRead1)) (Q16: \(Int(r.randReadQ))), write \(Int(r.randWrite1)) (Q16: \(Int(r.randWriteQ))) IOPS"
+            )
+            let create = String(format: "%.3f", r.createOverhead * 1e3), open = String(format: "%.3f", r.openOverhead * 1e3)
+            print("  small files  \(Int(r.smallFilesPerSecond)) files/s, create \(create) ms, open \(open) ms")
+            guard !r.sustained.isEmpty else { return }
+            print("  sustained    \(r.sustained.map { String(Int($0 / 1e6)) }.joined(separator: " ")) MB/s")
+            if let c = r.cacheCliff {
+                print("  slowdown     after \(Fmt.bytes(Int64(c.bytes))), \(Fmt.rate(c.before)) → \(Fmt.rate(c.after))")
+            }
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func finder() {
+        let watcher = FinderWatcher(), volumes = VolumeInspector.all(), history = BenchmarkHistory()
+        @Sendable func show(_ c: FinderCopy) {
+            let source = c.sourceVolume(volumes), target = VolumeInspector.volume(for: c.destination, in: volumes)
+            let estimate = Diagnosis.estimate(c, source: source, target: target, profile: history.profile)
+            let rate = Fmt.rate(c.isActive ? c.rate : c.averageRate),
+                left = c.remaining(estimate).map { ", \(Fmt.duration($0)) left" } ?? ""
+            print("\(c.state.title): \(c.title), \(source?.name ?? "?") → \(c.destination)")
+            print(
+                "  \(Fmt.bytes(c.bytesDone)) of \(Fmt.bytes(c.bytesTotal)), \(c.itemsDone) of \(c.itemsTotal) items, \(rate)\(left)  \(c.currentFile)"
+            )
+            if !c.isActive, let estimate { print("  took \(seconds(c.elapsed)), expected \(seconds(estimate.seconds))") }
+            self.show(Diagnosis.finder(c, estimate: estimate, source: source, target: target))
+        }
+        watcher.onChange = { [unowned watcher] in watcher.copies.forEach(show) }
+        watcher.onFinish = show
+        watcher.watch(volumes)
+        print("Watching Finder")
+        RunLoop.main.run()
+    }
+
+    private func copy() {
+        if options.isSuperset(of: ["--overwrite", "--skip"]) { usage() }
+        let paths = values.map(absolute)
+        let plan = CopyPlanner.plan(sources: paths.dropLast(), destination: paths[paths.count - 1], volumes: VolumeInspector.all())
+        for w in plan.warnings { print("warning: \(w)") }
+        guard plan.isReady else { fail(plan.problems.isEmpty ? "There is nothing to copy." : plan.problems.joined(separator: "\n       ")) }
+        print("\(plan.files.count) files, \(Fmt.bytes(plan.totalBytes)), \(plan.conflicts) with the same name")
+
+        let metadata = plan.splitMetadata
+        if metadata.items > 0, !options.contains("--no-metadata-files") {
+            print(
+                "note: metadata of \(metadata.items) items needs about \(Fmt.bytes(metadata.bytes)) in ._ files, \(metadata.personal) with tags, comments or resource forks. --no-metadata-files leaves it out"
+            )
+        }
+
+        let policy: ConflictPolicy = options.contains("--overwrite") ? .overwrite : options.contains("--skip") ? .skip : .smart
+        let s = CopyEngine(
+            plan: plan, policy: policy, verify: options.contains("--verify"), metadataFiles: !options.contains("--no-metadata-files")
+        ).run()
+        print("\(s.phase.title): \(Fmt.bytes(s.written)) written in \(seconds(s.copyElapsed)), average \(Fmt.rate(s.averageRate))")
+        print(
+            "  \(s.skipped) skipped, \(s.cloned) cloned, \(s.copiedOnServer) copied by the server, \(s.verified) verified, \(s.failures.count) failed, \(s.metadataWarnings) with incomplete metadata"
+        )
+        if let source = plan.sourceVolume, let target = plan.targetVolume {
+            let history = BenchmarkHistory()
+            let estimate = SpeedModel.estimate(
+                plan.histogram, from: history.profile(source), to: history.profile(target), sameDisk: plan.sameDisk)
+            show(Diagnosis.transfer(.init(plan: plan, estimate: estimate, status: s)))
+        }
+        for f in s.failures { FileHandle.standardError.write(Data("failed: \(f)\n".utf8)) }
+        if let f = s.fatal { fail(f) }
+        exit(s.phase == .finished && s.failures.isEmpty ? 0 : 1)
+    }
+
+    // MARK: Output
+
+    private func show(_ findings: [Finding]) { for f in findings { print("  - \(f.title): \(f.detail)") } }
+    private func list(_ parts: [String]) -> String { parts.isEmpty ? "-" : Fmt.list(parts) }
+    private func rates(_ read: Double, _ write: Double) -> String { "read \(Fmt.rate(read)), write \(Fmt.rate(write))" }
+    private func absolute(_ path: String) -> String { URL(fileURLWithPath: path).path }
+}
+
+private func seconds(_ s: Double) -> String { String(format: "%.2f s", s) }

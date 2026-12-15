@@ -1,0 +1,43 @@
+import AppKit
+
+/// A request that the Finder extension hands to the app.
+///
+/// The content is on a separate pasteboard and the URL only carries a one-time token. A web page can open the URL scheme too,
+/// but it cannot write to that pasteboard and therefore cannot start a copy.
+public struct CopyRequest: Codable, Equatable, Sendable {
+    public enum Action: String, Codable, Sendable { case copy, info, benchmark }
+    public var action = Action.copy
+    public var sources: [String]
+    /// The app asks for the folder when this is nil.
+    public var destination: String?
+    public init(_ action: Action = .copy, sources: [String], destination: String? = nil) {
+        self.action = action; self.sources = sources; self.destination = destination
+    }
+
+    private struct Envelope: Codable { let token: String; let date: Date; let request: CopyRequest }
+    private static let type = NSPasteboard.PasteboardType("com.gicek.diskeed.copy-request")
+    public static let pasteboardName = "com.gicek.diskeed.handoff"
+
+    /// Puts the request on the pasteboard and returns the URL that opens the app.
+    public func post(to name: String = pasteboardName) -> URL? {
+        let token = UUID().uuidString, pb = NSPasteboard(name: .init(name))
+        guard let data = try? JSONEncoder().encode(Envelope(token: token, date: Date(), request: self)) else { return nil }
+        pb.clearContents()
+        guard pb.setData(data, forType: Self.type) else { return nil }
+        return URL(string: "diskeed://run?token=\(token)")
+    }
+
+    /// Returns the request if the token matches and has not expired. A request can be taken only once.
+    public static func take(_ url: URL, from name: String = pasteboardName) -> CopyRequest? {
+        let pb = NSPasteboard(name: .init(name))
+        guard url.scheme == "diskeed", url.host() == "run",
+            let token = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "token" })?.value,
+            let data = pb.data(forType: type), let e = try? JSONDecoder().decode(Envelope.self, from: data),
+            e.token == token, abs(e.date.timeIntervalSinceNow) < 120
+        else { return nil }
+        pb.clearContents()
+        let r = e.request
+        guard !r.sources.isEmpty, (r.sources + [r.destination].compactMap { $0 }).allSatisfy({ $0.hasPrefix("/") }) else { return nil }
+        return r
+    }
+}

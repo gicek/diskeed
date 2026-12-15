@@ -1,0 +1,104 @@
+import Foundation
+
+/// A failed system call, with a description of what it was for.
+public struct POSIXFailure: LocalizedError {
+    public let code: Int32
+    public let operation: String
+
+    /// `errno` is read before the text is looked up, because the lookup may change it.
+    public init(_ operation: String.LocalizationValue, code: Int32 = errno) {
+        self.code = code
+        self.operation = localized(operation)
+    }
+
+    public var errorDescription: String? {
+        // Foundation translates the reason, strerror does not.
+        let reason = NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedFailureReason
+        return Fmt.labeled(operation, reason ?? String(cString: strerror(code)))
+    }
+}
+
+extension String {
+    /// Reads a C buffer that ends with a zero.
+    init(cBuffer buffer: [CChar]) {
+        self.init(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+}
+
+/// A page-aligned buffer. F_NOCACHE only bypasses the cache when the memory is aligned.
+final class AlignedBuffer: @unchecked Sendable {
+    let ptr: UnsafeMutableRawPointer
+    let size: Int
+
+    init(_ size: Int, random: Bool = false) {
+        self.size = size
+        ptr = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16384)
+        if random { arc4random_buf(ptr, size) }
+    }
+
+    deinit { ptr.deallocate() }
+}
+
+func writeFully(_ fd: Int32, _ pointer: UnsafeRawPointer, _ count: Int) throws {
+    var offset = 0
+    while offset < count {
+        let n = write(fd, pointer + offset, count - offset)
+        if n < 0 {
+            if errno == EINTR { continue }
+            throw POSIXFailure("Writing failed")
+        }
+        if n == 0 { throw POSIXFailure("Writing failed", code: EIO) }
+        offset += n
+    }
+}
+
+/// Reads until the buffer is full or the file ends.
+func readUpTo(_ fd: Int32, _ pointer: UnsafeMutableRawPointer, _ count: Int) throws -> Int {
+    var offset = 0
+    while offset < count {
+        let n = read(fd, pointer + offset, count - offset)
+        if n < 0 {
+            if errno == EINTR { continue }
+            throw POSIXFailure("Reading failed")
+        }
+        if n == 0 { break }
+        offset += n
+    }
+    return offset
+}
+
+/// The path in the form in which macOS lists names on SMB volumes, with accents as separate characters.
+///
+/// Once a folder was listed, macOS does not find an existing file by the other form of its name, but renaming to that form still
+/// replaces the file. Existing files are therefore only safe if every path on such a volume has this form.
+func listedForm(_ path: String) -> String {
+    var buffer = [CChar](repeating: 0, count: 4 * Int(PATH_MAX))
+    return (path as NSString).getFileSystemRepresentation(&buffer, maxLength: buffer.count) ? String(cBuffer: buffer) : path
+}
+
+/// Whether files can be created in a folder. Servers may report wrong permissions, so a refusal is checked with a temporary file.
+func canCreateFiles(in folder: String, network: Bool) -> Bool {
+    if access(folder, W_OK) == 0 { return true }
+    guard network else { return false }
+    let path = folder + "/" + CopyEngine.temporaryName(network: true)
+    let fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { return false }
+    close(fd)
+    return unlink(path) == 0
+}
+
+/// Whether a volume stores extended attributes itself. On others, such as exFAT, macOS puts them in ._ files.
+func supportsExtendedAttributes(_ path: String) -> Bool { volumeSupports(VOL_CAP_INT_EXTENDED_ATTR, path) ?? true }
+
+/// Whether the volume of a path has a capability of the interface, `VOL_CAP_INT_…`. Nil if the volume cannot be asked.
+func volumeSupports(_ capability: Int32, _ path: String) -> Bool? {
+    struct Reply { var length: UInt32 = 0; var capabilities = vol_capabilities_attr_t() }
+    var fs = statfs(), reply = Reply(), list = attrlist()
+    guard statfs(path, &fs) == 0 else { return nil }
+    let root = withUnsafeBytes(of: &fs.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+    list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+    list.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_CAPABILITIES)
+    guard getattrlist(root, &list, &reply, MemoryLayout<Reply>.size, 0) == 0 else { return nil }
+    // The second group holds the capabilities of the interface.
+    return reply.capabilities.capabilities.1 & reply.capabilities.valid.1 & UInt32(bitPattern: capability) != 0
+}

@@ -1,0 +1,70 @@
+#if DEBUG
+import AppKit
+import DiskeedCore
+import SwiftUI
+
+/// Opens a given state from launch arguments, for checking the interface in debug builds.
+///
+/// | Argument | Effect |
+/// |---|---|
+/// | `-debugDark YES` | Dark appearance |
+/// | `-debugWidth <points>` | Width of the main window |
+/// | `-debugPage <page>` | Opens a page, such as `ports` or `volume:/` |
+/// | `-debugPanels YES` | Shows the menu bar panel and the settings as windows |
+/// | `-debugSpace <folder>` | Scans a folder, with `-debugFiles YES` for the largest files |
+/// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |
+/// | `-debugBench YES` | Benchmarks the first external disk |
+@MainActor
+enum DebugLaunch {
+    private static let arguments = UserDefaults.standard
+
+    static func apply() {
+        if arguments.bool(forKey: "debugDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        Task {
+            // Wait for the window and the list of disks.
+            try? await Task.sleep(for: .seconds(1.5))
+            await open(AppModel.shared)
+        }
+    }
+
+    private static func open(_ model: AppModel) async {
+        let width = arguments.integer(forKey: "debugWidth")
+        if width > 0 { NSApp.windows.first { $0.frame.height > 300 }?.setContentSize(NSSize(width: width, height: 640)) }
+        if let page = arguments.string(forKey: "debugPage") { model.page = AppPage(stored: page) }
+        if arguments.bool(forKey: "debugPanels") {
+            show(MenuBarPanel().environment(model), at: 200)
+            show(SettingsView(), at: 600)
+        }
+        if let folder = arguments.string(forKey: "debugSpace") {
+            model.page = .section(.space)
+            model.space.open(folder)
+            if arguments.bool(forKey: "debugFiles") {
+                await wait { model.space.isScanning }
+                model.space.mode = .files
+            }
+        }
+        if let from = arguments.string(forKey: "debugFrom"), let to = arguments.string(forKey: "debugTo") {
+            model.showTransfer(.own)
+            model.transfer.destination = URL(fileURLWithPath: to)
+            model.transfer.add([URL(fileURLWithPath: from)])
+            await wait { model.transfer.isPlanning }
+            if arguments.bool(forKey: "debugStart") { model.transfer.start() }
+        }
+        if arguments.bool(forKey: "debugBench"), let disk = model.volumes.first(where: { $0.kind == .external }) {
+            model.benchmark(disk)
+            model.bench.start(disk)
+        }
+    }
+
+    private static func show(_ view: some View, at x: CGFloat) {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.isReleasedWhenClosed = false
+        window.setFrameOrigin(NSPoint(x: x, y: 300))
+        window.orderFront(nil)
+    }
+
+    private static func wait(while condition: () -> Bool) async {
+        while condition() { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+}
+#endif

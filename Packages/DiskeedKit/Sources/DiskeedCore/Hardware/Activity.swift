@@ -1,0 +1,89 @@
+import Foundation
+
+public struct DiskRate: Sendable, Hashable {
+    public var read = 0.0, write = 0.0
+    public init(read: Double = 0, write: Double = 0) {
+        self.read = read
+        self.write = write
+    }
+    public var total: Double { read + write }
+}
+
+public struct ProcessRate: Identifiable, Sendable, Hashable {
+    public let pid: Int32
+    public let name: String
+    public let path: String
+    public let read: Double, write: Double
+    /// The processes of an app change, so the path of the app is the stable identity.
+    public var id: String { appPath ?? (path.isEmpty ? "\(pid)" : path) }
+    /// The app that a process belongs to.
+    public var appPath: String? { Processes.app(containing: path) }
+    public var total: Double { read + write }
+    /// Slower processes are not listed.
+    static let notable = 50_000.0
+}
+
+/// Turns the difference between two samples into rates. Every user needs its own instance.
+public final class ActivitySampler {
+    struct Counters { let read: UInt64, write: UInt64 }
+    private var lastDisks: [String: Counters] = [:]
+    private var lastDiskTime = 0.0
+    private var lastProcs: [Int32: (read: UInt64, write: UInt64)] = [:]
+    private var lastProcTime = 0.0
+    public init() {}
+
+    static func counters() -> [String: Counters] {
+        var out: [String: Counters] = [:]
+        for d in RegEntry.services("IOBlockStorageDriver") {
+            guard let s = d.dict("Statistics"),
+                let bsd = d.children.first(where: { $0.isKind(of: "IOMedia") })?.string("BSD Name")
+            else { continue }
+            func v(_ k: String) -> UInt64 { (s[k] as? NSNumber)?.uint64Value ?? 0 }
+            out[bsd] = Counters(read: v("Bytes (Read)"), write: v("Bytes (Write)"))
+        }
+        return out
+    }
+
+    /// Rates by BSD name of the whole disk. Empty on the first call.
+    public func disks() -> [String: DiskRate] {
+        let cur = Self.counters(), t = now(), dt = t - lastDiskTime
+        defer { lastDisks = cur; lastDiskTime = t }
+        guard lastDiskTime > 0, dt > 0.01 else { return [:] }
+        var out: [String: DiskRate] = [:]
+        for (k, c) in cur {
+            guard let p = lastDisks[k], c.read >= p.read, c.write >= p.write else { continue }
+            out[k] = DiskRate(read: Double(c.read - p.read) / dt, write: Double(c.write - p.write) / dt)
+        }
+        return out
+    }
+
+    /// Only sees the processes of the current user.
+    public func processes(limit: Int = 8) -> [ProcessRate] {
+        let t = now(), dt = t - lastProcTime
+        var current: [Int32: (read: UInt64, write: UInt64)] = [:]
+        // Browsers and similar apps use several helper processes. Combine them into one entry per app.
+        var groups: [String: ProcessRate] = [:]
+        for pid in Processes.all() {
+            var info = rusage_info_v4()
+            let status = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+            }
+            guard status == 0 else { continue }
+            let c = (read: info.ri_diskio_bytesread, write: info.ri_diskio_byteswritten)
+            current[pid] = c
+            guard lastProcTime > 0, dt > 0.01, let p = lastProcs[pid], c.read >= p.read, c.write >= p.write else { continue }
+            let read = Double(c.read - p.read) / dt, write = Double(c.write - p.write) / dt
+            guard read + write >= ProcessRate.notable else { continue }
+            let path = Processes.path(pid)
+            let name = path.isEmpty ? Processes.name(pid) : (path as NSString).lastPathComponent
+            let new = ProcessRate(pid: pid, name: name, path: path, read: read, write: write)
+            let old = groups[new.id]
+            groups[new.id] = ProcessRate(
+                pid: min(old?.pid ?? pid, pid), name: old?.name ?? name, path: old?.path ?? path,
+                read: read + (old?.read ?? 0), write: write + (old?.write ?? 0))
+        }
+        lastProcs = current
+        lastProcTime = t
+        return Array(groups.values.sorted { $0.total > $1.total }.prefix(limit))
+    }
+}

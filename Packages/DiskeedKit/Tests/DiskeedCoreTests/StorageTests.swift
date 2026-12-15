@@ -1,0 +1,69 @@
+import XCTest
+
+@testable import DiskeedCore
+
+final class StorageTests: DiskTestCase {
+    private func kinds(_ values: [FolderSummary.Kind: Int64]) -> [Int64] { FolderSummary.Kind.allCases.map { values[$0] ?? 0 } }
+
+    func testSharesAddUpToUsedSpace() {
+        let counted = kinds([.image: 300, .video: 500])
+        for (startup, rest) in [(true, FolderSummary.Kind.system), (false, .other)] {
+            let s = KindShare.all(counted, used: 1000, isStartup: startup)
+            XCTAssertEqual(s.map(\.bytes), [500, 300, 200])
+            XCTAssertEqual(s.last?.kind, rest)
+        }
+        // Clones count several times.
+        let scaled = KindShare.all(kinds([.image: 1000, .video: 1000, .audio: 1000]), used: 1000, isStartup: true)
+        XCTAssertEqual(scaled.reduce(0) { $0 + $1.bytes }, 1000)
+        XCTAssertFalse(scaled.contains { $0.kind == .system })
+    }
+
+    func testSmallSharesJoinOther() {
+        let merged = KindShare.merged(KindShare.all(kinds([.video: 980, .image: 5, .audio: 5, .other: 10])), of: 1000)
+        XCTAssertEqual(merged, [KindShare(kind: .video, bytes: 980), KindShare(kind: .other, bytes: 20)])
+    }
+
+    func testTreemapFillsItsBounds() {
+        let bounds = CGRect(x: 10, y: 20, width: 300, height: 200), values: [Double] = [50, 25, 12, 8, 4, 1]
+        let tiles = Treemap.squarify(values, bounds)
+        XCTAssertEqual(tiles.count, values.count)
+        for (tile, value) in zip(tiles, values) {
+            XCTAssertEqual(tile.width * tile.height, value / 100 * 60_000, accuracy: 0.01)
+            XCTAssertTrue(bounds.insetBy(dx: -0.01, dy: -0.01).contains(tile))
+        }
+        XCTAssertEqual(Treemap.squarify([], bounds), [])
+        XCTAssertEqual(Treemap.squarify([1], .zero), [])
+    }
+
+    func testStartupDiskPaths() {
+        XCTAssertEqual(DataVolume.scanRoot("/"), DataVolume.path)
+        XCTAssertEqual(DataVolume.scanRoot("/Volumes/X"), "/Volumes/X")
+        XCTAssertEqual(DataVolume.display(DataVolume.path), "/")
+        XCTAssertEqual(DataVolume.display(DataVolume.path + "/Users"), "/Users")
+        XCTAssertEqual(DataVolume.display(DataVolume.path + "2"), DataVolume.path + "2")
+    }
+
+    func testBenchmarkHistory() {
+        let folder = URL(fileURLWithPath: tmp)
+        var history = BenchmarkHistory(folder: folder), result = BenchmarkResult()
+        result.seqRead = 5
+        for _ in 0..<205 {
+            result.id = UUID()
+            history.add(result)
+        }
+        history.remove(result.id)
+        let saved = BenchmarkHistory(folder: folder).results
+        XCTAssertEqual(saved, history.results)
+        XCTAssertEqual(saved.count, 199)
+        XCTAssertEqual(saved.last?.seqRead, 5)
+    }
+
+    func testDamagedFileIsSetAside() throws {
+        let folder = URL(fileURLWithPath: tmp)
+        try Data("damaged".utf8).write(to: folder.appendingPathComponent("x.json"))
+        XCTAssertNil(AppFiles.load([Int].self, "x.json", in: folder))
+        AppFiles.save([1], "x.json", in: folder)
+        XCTAssertEqual(AppFiles.load([Int].self, "x.json", in: folder), [1])
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("x.json.damaged"), encoding: .utf8), "damaged")
+    }
+}

@@ -1,0 +1,48 @@
+import SwiftUI
+
+@main
+struct DiskeedApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = AppModel.shared
+    @AppStorage(SettingKey.menuBar) private var menuBar = true
+
+    var body: some Scene {
+        Window("Diskeed", id: "main") {
+            RootView().environment(model).frame(minWidth: 940, minHeight: 620)
+        }
+        .defaultSize(width: 1160, height: 780)
+        // The info panel opens without the main window, so the app decides itself when to show it.
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
+        .commands {
+            MainWindowAccess()
+            CommandGroup(replacing: .newItem) {
+                Button("New Transfer…") {
+                    model.showTransfer(.own); model.transfer.pickSources()
+                }.keyboardShortcut("n")
+            }
+            CommandMenu("Go") {
+                ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
+                    Button(s.title) { model.page = .section(s) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+            }
+        }
+        MenuBarExtra(isInserted: $menuBar) {
+            MenuBarPanel().environment(model)
+        } label: {
+            MenuBarLabel().environment(model)
+        }
+        .menuBarExtraStyle(.window)
+        Settings { SettingsView() }
+    }
+}
+
+/// Provides the action that opens the main window. Menus always exist, unlike windows and the menu bar item.
+private struct MainWindowAccess: Commands {
+    @Environment(\.openWindow) private var openWindow
+    var body: some Commands {
+        let _ = AppModel.shared.openMain = { openWindow(id: "main") }
+        CommandGroup(after: .windowArrangement) { Button("Main Window") { openWindow(id: "main") }.keyboardShortcut("0") }
+    }
+}

@@ -1,0 +1,167 @@
+import AppKit
+import DiskeedCore
+import Observation
+
+@MainActor @Observable
+final class TransferModel {
+    var sources: [URL] = []
+    var destination: URL?
+    var policy = ConflictPolicy.smart
+    var verify = UserDefaults.standard.bool(forKey: SettingKey.verify)
+    private(set) var plan: CopyPlan?
+    private(set) var isPlanning = false
+    private(set) var status: TransferStatus?
+    private(set) var findings: [Finding] = []
+    private(set) var estimate: TransferEstimate?
+    private(set) var expectedNow = 0.0
+
+    /// Copies requested from Finder that have not started yet.
+    private(set) var queue: [CopyRequest] = []
+    @ObservationIgnored private var autoStart = false
+    /// The question about metadata is open. Until it is answered, no other copy may take the place of this one.
+    @ObservationIgnored private var isAsking = false
+
+    @ObservationIgnored private var engine: CopyEngine?
+    /// Folders created by the last unfinished copy. A retry with the same sources and destination finishes them.
+    @ObservationIgnored private var unfinished: (sources: [String], destination: String, folders: Set<String>)?
+    @ObservationIgnored private var planToken = Locked(0)
+    @ObservationIgnored private var poll: Task<Void, Never>?
+
+    var isRunning: Bool { status?.isActive == true }
+    var fraction: Double { status?.fraction(estimate) ?? 0 }
+    var remaining: Double? { status?.remaining(estimate) }
+
+    func pickSources() {
+        guard !isRunning else { return }
+        let urls = FolderPanel.sources()
+        if !urls.isEmpty { add(urls) }
+    }
+    func pickDestination() {
+        if let folder = FolderPanel.destination() { destination = folder; replan() }
+    }
+    func add(_ urls: [URL]) {
+        guard !isRunning else { return }
+        if status != nil { reset() }
+        for u in urls where u.isFileURL && !sources.contains(u) { sources.append(u) }
+        replan()
+    }
+    func remove(_ u: URL) { sources.removeAll { $0 == u }; replan() }
+
+    /// Adds a copy to the queue. It starts right away when nothing else is running.
+    func enqueue(_ paths: [String], to dest: String) {
+        let halted = !queue.isEmpty && !isRunning && !autoStart && !isAsking
+        queue.append(CopyRequest(sources: paths, destination: dest))
+        if !halted { startNext() }
+    }
+    /// Never interrupts a copy that is being prepared or running. The queue continues when that one ends.
+    func startNext() {
+        guard !isRunning, !autoStart, !isAsking, !queue.isEmpty else { return }
+        let r = queue.removeFirst()
+        if status != nil { reset() }
+        sources = r.sources.map { URL(fileURLWithPath: $0) }
+        destination = r.destination.map { URL(fileURLWithPath: $0) }
+        replan(auto: true)
+    }
+    func clearQueue() { queue = [] }
+
+    func replan(auto: Bool = false) {
+        autoStart = auto
+        plan = nil; estimate = nil
+        let token = planToken.withLock {
+            $0 += 1; return $0
+        }
+        guard !sources.isEmpty, let destination else { isPlanning = false; autoStart = false; return }
+        isPlanning = true
+        let s = sources.map(\.path), d = destination.path, vols = AppModel.shared.volumes, box = planToken
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Right after launch, the list can still be empty. Without it, the copy would treat a network volume like a disk.
+            let p = CopyPlanner.plan(sources: s, destination: d, volumes: vols.isEmpty ? VolumeInspector.all() : vols) {
+                box.current != token
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard box.current == token else { return }
+                    self.isPlanning = false; self.plan = p; self.updateEstimate()
+                    // With problems, `start` does nothing and the page shows them.
+                    if self.autoStart { self.autoStart = false; self.start() }
+                }
+            }
+        }
+    }
+
+    private func updateEstimate() {
+        guard let p = plan, let a = p.sourceVolume, let b = p.targetVolume else { estimate = nil; return }
+        let m = AppModel.shared
+        estimate = SpeedModel.estimate(p.histogram, from: m.benchmarks.profile(a), to: m.benchmarks.profile(b), sameDisk: p.sameDisk)
+    }
+
+    func start() {
+        guard let plan, plan.isReady, !isRunning, !isAsking else { return }
+        if let omit = UserDefaults.standard.object(forKey: SettingKey.omitMetadataFiles) as? Bool {
+            run(plan, omitsMetadata: omit)
+        } else if plan.shouldAskAboutMetadata {
+            isAsking = true
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+            // Called from the run loop and not from the main queue, which would otherwise stand still while the alert is open.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    let answer = MetadataQuestion.ask(plan)
+                    self.isAsking = false
+                    if let answer { self.run(plan, omitsMetadata: answer) }
+                }
+            }
+        } else {
+            run(plan, omitsMetadata: false)
+        }
+    }
+
+    private func run(_ plan: CopyPlan, omitsMetadata: Bool) {
+        updateEstimate()
+        let resuming = unfinished.flatMap { $0.sources == plan.sources && $0.destination == plan.destination ? $0.folders : nil } ?? []
+        let e = CopyEngine(
+            plan: plan, policy: policy, verify: verify,
+            metadataFiles: !omitsMetadata, resuming: resuming)
+        unfinished = nil
+        engine = e; status = e.status; findings = []
+        Thread.detachNewThread { e.run() }
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self else { return }
+                self.update(e.status)
+                if !self.isRunning { self.finished(); return }
+            }
+        }
+    }
+
+    private func update(_ s: TransferStatus) {
+        status = s
+        guard let plan, let estimate else { return }
+        let m = AppModel.shared
+        let c = Diagnosis.Context(
+            plan: plan, estimate: estimate, status: s, sourceDisk: m.rate(plan.sourceVolume),
+            targetDisk: m.rate(plan.targetVolume), throttled: ProcessInfo.processInfo.isThrottled)
+        let f = Diagnosis.transfer(c)
+        if f != findings { findings = f }
+        expectedNow = Diagnosis.expectedNow(c)
+    }
+
+    private func finished() {
+        if status?.phase != .finished, let e = engine { unfinished = (e.plan.sources, e.plan.destination, e.createdDirectories) }
+        engine = nil
+        // The list of a large copy takes up much memory. The result page only needs the totals, and a retry plans again.
+        plan?.discardItems()
+        // Stop after a failure or a cancellation, so that the next copy does not hide the result.
+        if let s = status, s.phase == .finished, s.failures.isEmpty, !queue.isEmpty { startNext(); return }
+        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        AppModel.shared.refreshHardware()
+    }
+
+    func togglePause() { if let e = engine { e.setPaused(!e.status.paused); status = e.status } }
+    func cancel() { engine?.cancel() }
+    func reset() {
+        guard !isRunning else { return }; unfinished = nil; status = nil; findings = []; sources = []; plan = nil; estimate = nil
+    }
+    /// Runs the same copy again. Finished files are skipped.
+    func retry() { guard !isRunning else { return }; status = nil; findings = []; replan() }
+}

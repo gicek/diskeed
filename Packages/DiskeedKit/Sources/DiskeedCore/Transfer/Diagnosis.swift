@@ -1,0 +1,355 @@
+import Foundation
+
+public struct Finding: Identifiable, Codable, Hashable, Sendable {
+    public enum Level: Int, Codable, Sendable { case good, info, warning, critical }
+
+    /// What a diagnosis found, independent of the language of its text.
+    public enum Kind: String, Codable, Sendable {
+        case downgradedToUSB2, oldProtocol, hub, cableLimit, largeClusters, readOnly, lowSpace
+        case liquid, accessoryBlocked, overcurrent
+        case cloned, copiedOnServer, speedNormal, speedLow, speedVeryLow, smallFiles, smallFilesNormal, finderSlow
+        case sourceLimits, destinationLimits, sameDisk, cacheFull, sourceBusy, destinationBusy, hot, nearLinkLimit
+    }
+
+    public var id: String { title }
+    public let level: Level
+    public let title: String
+    public let detail: String
+    /// Missing in older records and in messages that are not a diagnosis.
+    public let kind: Kind?
+
+    public init(_ level: Level, _ title: String, _ detail: String, kind: Kind? = nil) {
+        self.level = level
+        self.title = title
+        self.detail = detail
+        self.kind = kind
+    }
+}
+
+/// Explains the speed of disks and copies. Every finding shows the numbers behind it.
+public enum Diagnosis {
+    /// The average file size that separates small from large files.
+    static let smallFile: Int64 = 1 << 20
+
+    // MARK: Ports and volumes
+
+    public static func volume(_ v: VolumeInfo, port: PortInfo?) -> [Finding] {
+        var out: [Finding] = []
+        if let usb = v.usb, usb.mayBeDowngraded {
+            out.append(
+                Finding(
+                    .critical, localized("The disk dropped to USB 2.0"),
+                    localized(
+                        "The disk reports support for a faster USB version but runs at 480 Mbps. Try another cable that supports USB 3, or another port."
+                    ), kind: .downgradedToUSB2))
+        }
+        if v.protocolName == "BOT", (v.link?.bitsPerSecond ?? 0) >= 5e9 {
+            out.append(
+                Finding(
+                    .info, localized("Uses the older BOT protocol"),
+                    localized(
+                        "BOT handles one request at a time, so small files are slower than with UASP. This usually depends on the enclosure. One with UASP support is faster."
+                    ), kind: .oldProtocol))
+        }
+        if v.viaHub {
+            out.append(
+                Finding(
+                    .info, localized("Connected through a hub"),
+                    localized(
+                        "The disk shares the bandwidth with other devices on the hub. Connect it directly to the Mac for the best speed."),
+                    kind: .hub))
+        }
+        if let cable = port?.cable?.bitsPerSecond, let link = v.link?.bitsPerSecond, link <= cable, link >= 5e9, cable <= 5e9 {
+            out.append(
+                Finding(
+                    .info, localized("The cable may set the limit"),
+                    localized("The cable is rated for up to \(Fmt.bits(cable)). If the disk supports more, another cable may be faster."),
+                    kind: .cableLimit))
+        }
+        if v.kind != .network, v.blockSize >= 65536 {
+            out.append(
+                Finding(
+                    .info, localized("Clusters of \(v.blockSize / 1024) KB"),
+                    localized("Every file takes up at least one cluster, so many small files waste a lot of space."), kind: .largeClusters))
+        }
+        if v.readOnly {
+            out.append(
+                Finding(
+                    .warning, localized("Read only"),
+                    v.fileSystem == "ntfs"
+                        ? localized("macOS can read NTFS but cannot write to it.") : localized("This volume cannot be written to."),
+                    kind: .readOnly))
+        }
+        if v.total > 0, Double(v.available) / Double(v.total) < 0.1 {
+            out.append(
+                Finding(
+                    .warning, localized("Less than 10% of the space is available"),
+                    v.kind == .network
+                        ? localized("\(Fmt.bytes(v.available)) of \(Fmt.bytes(v.total)) are left.")
+                        : localized(
+                            "\(Fmt.bytes(v.available)) of \(Fmt.bytes(v.total)) are left. Writing to an SSD usually gets slower when it is nearly full."
+                        ),
+                    kind: .lowSpace))
+        }
+        return out
+    }
+
+    public static func port(_ p: PortInfo) -> [Finding] {
+        var out: [Finding] = []
+        if p.liquidDetected {
+            out.append(
+                Finding(
+                    .critical, localized("Liquid detected"),
+                    localized("Unplug the cable now and wait until the port is dry before using it again."), kind: .liquid))
+        }
+        if !p.restricted.isEmpty {
+            let transports = Fmt.list(p.restricted.map(PortInfo.transportName))
+            out.append(
+                Finding(
+                    .warning, localized("An accessory is waiting for your permission"),
+                    localized(
+                        "macOS has not allowed the accessory to use \(transports) yet. Plug it in again and choose Allow, or check the accessory option under Privacy & Security in System Settings."
+                    ), kind: .accessoryBlocked))
+        }
+        if p.overcurrentCount > 0 {
+            out.append(
+                Finding(
+                    .warning, localized("Overcurrent protection was triggered"),
+                    localized("\(p.overcurrentCount) times since startup. Check the cable and the device."), kind: .overcurrent))
+        }
+        return out
+    }
+
+    // MARK: Transfers
+
+    public struct Context: Sendable {
+        public var plan: CopyPlan
+        public var estimate: TransferEstimate
+        public var status: TransferStatus
+        /// Total throughput of the disks involved, including other programs.
+        public var sourceDisk: DiskRate?
+        public var targetDisk: DiskRate?
+        public var throttled: Bool
+
+        public init(
+            plan: CopyPlan, estimate: TransferEstimate, status: TransferStatus, sourceDisk: DiskRate? = nil,
+            targetDisk: DiskRate? = nil, throttled: Bool = false
+        ) {
+            self.plan = plan
+            self.estimate = estimate
+            self.status = status
+            self.sourceDisk = sourceDisk
+            self.targetDisk = targetDisk
+            self.throttled = throttled
+        }
+    }
+
+    /// A reasonable speed at this moment, which depends on the size of the files being copied.
+    public static func expectedNow(_ c: Context) -> Double {
+        guard c.status.phase == .copying else { return c.estimate.expectedRate }
+        guard c.status.currentSize < CopyEngine.pooledLimit else { return c.estimate.rate(forFileSize: c.status.currentSize) }
+        // Several files are copied at once, so the average size of the last seconds stands for the current ones.
+        let near = c.status.samples.suffix(6)
+        let files = near.reduce(0) { $0 + $1.filesPerSecond }, bytes = near.reduce(0) { $0 + $1.rate }
+        guard files > 0, bytes > 0 else { return c.estimate.expectedRate }
+        return c.estimate.rate(forFileSize: max(1, Int64(bytes / files)))
+    }
+
+    public static func transfer(_ c: Context) -> [Finding] {
+        let s = c.status, done = !s.isActive
+        if s.cloned > 0, s.written == 0 {
+            return [
+                Finding(
+                    .good, localized("Cloned with APFS"),
+                    localized("The source and the destination are on the same volume, so the copy is instant and takes up no extra space."),
+                    kind: .cloned)
+            ]
+        }
+        // The benchmark measures the way through this Mac, so it says nothing about the speed of the server.
+        if done, s.copiedOnServer > 0, s.copiedOnServer == s.filesDone - s.skipped - s.failures.count {
+            return [
+                Finding(
+                    .good, localized("Copied by the server"),
+                    localized(
+                        "The source and the destination are on the same network volume, so the data did not pass through this Mac. Average: \(Fmt.rate(s.averageRate))."
+                    ), kind: .copiedOnServer)
+            ]
+        }
+        guard s.written > 0, s.copyElapsed >= 1 else { return [] }
+        var out: [Finding] = []
+
+        let actual = done ? s.averageRate : s.rate, expected = done ? c.estimate.expectedRate : expectedNow(c)
+        if expected > 0, actual > 0, s.phase == .copying || done, s.skipped == 0 || !done {
+            let text =
+                done
+                ? localized("Average: \(Fmt.rate(actual)). Reasonable: about \(Fmt.rate(expected)).")
+                : localized("Now: \(Fmt.rate(actual)). Reasonable: about \(Fmt.rate(expected)).")
+            out.append(speed(actual / expected, [text, basis(c.estimate)]))
+        }
+
+        let time = s.bucketSeconds.reduce(0, +)
+        let share = done && time > 0 ? (s.bucketSeconds[0] + s.bucketSeconds[1]) / time : c.estimate.smallFileShare
+        if share > 0.4, let f = smallFiles(c.plan.histogram, total: c.plan.totalBytes, share: share, done: done) { out.append(f) }
+
+        // Small files mostly cost time for creating and closing them. Without enough reading and writing, this says nothing.
+        if s.readSeconds + s.writeSeconds > max(1, s.copyElapsed * 0.5), !c.plan.sameDisk {
+            let detail = localized("Reading took \(Fmt.duration(s.readSeconds)) in total, writing \(Fmt.duration(s.writeSeconds)).")
+            if s.writeSeconds > s.readSeconds * 1.5 {
+                out.append(Finding(.info, localized("The destination sets the speed"), detail, kind: .destinationLimits))
+            } else if s.readSeconds > s.writeSeconds * 1.5 {
+                out.append(Finding(.info, localized("The source sets the speed"), detail, kind: .sourceLimits))
+            }
+        }
+        if c.plan.sameDisk { out.append(sameDisk) }
+        if let f = cacheFull(s.samples) { out.append(f) }
+
+        if s.phase == .copying, !s.paused, s.rate > 0, !c.plan.sameDisk {
+            if let f = busy(c.targetDisk?.write, s.rate, localized("Other programs are using the destination"), .destinationBusy) {
+                out.append(f)
+            }
+            if let f = busy(c.sourceDisk?.read, s.rate, localized("Other programs are using the source"), .sourceBusy) { out.append(f) }
+        }
+        if c.throttled, !done { out.append(hot) }
+        return out
+    }
+
+    // MARK: Finder copies
+
+    /// A reasonable duration for a Finder copy. Only the destination counts when the source is unknown.
+    public static func estimate(
+        _ c: FinderCopy, source: VolumeInfo?, target: VolumeInfo?, profile: (VolumeInfo) -> SpeedProfile
+    ) -> TransferEstimate? {
+        guard let target, c.itemsTotal > 0 else { return nil }
+        let to = profile(target)
+        let from =
+            source.map(profile)
+            ?? SpeedProfile(read: .infinity, write: .infinity, createOverhead: 0, openOverhead: 0, measured: to.measured)
+        return SpeedModel.estimate(c.histogram, from: from, to: to, sameDisk: source?.sharesDisk(with: target) ?? false)
+    }
+
+    public static func finder(
+        _ c: FinderCopy, estimate: TransferEstimate?, source: VolumeInfo?, target: VolumeInfo?, throttled: Bool = false
+    ) -> [Finding] {
+        guard let e = estimate, c.elapsed >= 2, c.bytesDone > c.bytesBefore, c.state != .stopped else { return [] }
+        var out: [Finding] = []
+        let done = !c.isActive, phases = c.phases
+        let nowSmall = c.itemsPerSecond >= 2 && c.rate / c.itemsPerSecond < Double(smallFile)
+        let small = done ? phases.largeBytes < 50e6 : nowSmall
+        let actual = !done ? c.rate : small ? c.averageRate : phases.largeBytes / max(0.5, phases.largeSeconds)
+
+        // Large files show the speed of the disk and its link. Small files mostly show how fast Finder works. Judge them separately.
+        if !small, actual > 0 {
+            let size = c.itemsPerSecond >= 2 && !done ? Int64(c.rate / c.itemsPerSecond) : max(c.averageSize, 16 << 20)
+            let expected = e.rate(forFileSize: max(1, size)), ratio = actual / expected
+            let text =
+                done
+                ? localized("Average of large files: \(Fmt.rate(actual)). Reasonable for this disk: about \(Fmt.rate(expected)).")
+                : localized("Now: \(Fmt.rate(actual)). Reasonable for this disk: about \(Fmt.rate(expected)).")
+            let advice =
+                source?.kind == .network || target?.kind == .network
+                ? localized("Check the network connection, and whether other devices are using the server.")
+                : localized("Check the cable and the port, and whether other programs are using the disk.")
+            out.append(speed(ratio, [text, basis(e)] + (ratio < 0.4 ? [advice] : [])))
+        }
+        if phases.smallItems >= 100, phases.smallSeconds > 2, small || done {
+            let perFile = phases.smallSeconds / phases.smallItems
+            let fair = phases.smallBytes / phases.smallItems / e.bandwidth + e.perFile
+            let text = localized(
+                "Finder handles about \(Fmt.count(Int(1 / perFile))) small files per second. This disk can do about \(Fmt.count(Int(1 / fair)))."
+            )
+            if perFile > fair * 1.5 {
+                let advice = localized("This does not have to be the fault of the disk. A new transfer in Diskeed is usually faster.")
+                out.append(
+                    Finding(
+                        .info, localized("Finder is slow with small files"), Fmt.sentences([text, basis(e), advice]), kind: .finderSlow))
+            } else {
+                out.append(
+                    Finding(
+                        .good, localized("Small files are copied at normal speed"), Fmt.sentences([text, basis(e)]), kind: .smallFilesNormal
+                    ))
+            }
+        }
+        let share = done ? phases.smallSeconds / c.elapsed : e.smallFileShare
+        if share > 0.3, let f = smallFiles(c.histogram, total: c.bytesTotal, share: share, done: done) { out.append(f) }
+
+        if !small, let link = LinkInfo.slowest(source, target), actual / link.ceiling >= 0.7 {
+            out.append(
+                Finding(
+                    .good, localized("Close to the limit of the link"),
+                    localized(
+                        "The copy reaches \(Fmt.percent(min(1, actual / link.ceiling))) of the theoretical limit of \(link.title). Only a faster link or disk would be quicker."
+                    ), kind: .nearLinkLimit))
+        }
+        if let source, let target, source.sharesDisk(with: target) { out.append(sameDisk) }
+        if let f = cacheFull(c.samples) { out.append(f) }
+        if !done, throttled { out.append(hot) }
+        return out
+    }
+
+    // MARK: Shared findings
+
+    /// At least 70% of the expected speed is normal, and below 40% it is clearly low.
+    private static func speed(_ ratio: Double, _ text: [String]) -> Finding {
+        let detail = Fmt.sentences(text)
+        if ratio >= 0.7 { return Finding(.good, localized("The speed is normal"), detail, kind: .speedNormal) }
+        if ratio >= 0.4 { return Finding(.info, localized("Slightly slower than expected"), detail, kind: .speedLow) }
+        return Finding(.warning, localized("Much slower than expected"), detail, kind: .speedVeryLow)
+    }
+
+    private static func basis(_ e: TransferEstimate) -> String {
+        e.measured
+            ? localized("Based on the benchmark.")
+            : localized("Estimated from typical values. A benchmark makes this more precise.")
+    }
+
+    private static func smallFiles(_ h: SizeHistogram, total: Int64, share: Double, done: Bool) -> Finding? {
+        let count = h.counts[0] + h.counts[1], bytes = h.bytes[0] + h.bytes[1]
+        guard count > 100, total > 0 else { return nil }
+        let data = Fmt.share(Double(bytes) / Double(total)), time = Fmt.share(share)
+        return Finding(
+            .info, localized("Small files slow down the copy"),
+            Fmt.sentences([
+                done
+                    ? localized("\(count) files below 1 MB hold \(data) of the data but took \(time) of the time.")
+                    : localized("\(count) files below 1 MB hold \(data) of the data but will probably take \(time) of the time."),
+                localized("Packing them into one archive first is much faster."),
+            ]), kind: .smallFiles)
+    }
+
+    private static func cacheFull(_ samples: [TransferSample]) -> Finding? {
+        guard let cliff = CacheCliff(largeFiles(samples)), cliff.bytes > 2e9 else { return nil }
+        return Finding(
+            .warning, localized("The write cache is probably full"),
+            localized(
+                "After about \(Fmt.bytes(Int64(cliff.bytes))), the speed dropped from \(Fmt.rate(cliff.before)) to \(Fmt.rate(cliff.after)). Most SSDs slow down once their fast cache is full, and recover after some idle time."
+            ), kind: .cacheFull)
+    }
+
+    /// `rate` is the total throughput of the disk, `own` the part of this copy.
+    private static func busy(_ rate: Double?, _ own: Double, _ title: String, _ kind: Finding.Kind) -> Finding? {
+        guard let rate, rate > own * 1.5, rate - own > 50e6 else { return nil }
+        return Finding(
+            .warning, title,
+            localized("They add about \(Fmt.rate(rate - own)). The overview shows which app it is."), kind: kind)
+    }
+
+    private static var sameDisk: Finding {
+        Finding(
+            .info, localized("Source and destination are on the same disk"),
+            localized("Reading and writing share the bandwidth, so the speed is about half of either one alone."), kind: .sameDisk)
+    }
+
+    private static var hot: Finding {
+        Finding(
+            .warning, localized("The Mac is hot"),
+            localized("macOS is reducing its performance, which may slow down the copy."), kind: .hot)
+    }
+
+    /// The speed and duration of samples with large files only. Small files are slow by nature, which is not a drop in speed.
+    static func largeFiles(_ samples: [TransferSample]) -> [(rate: Double, seconds: Double)] {
+        zip(samples, [0] + samples.map(\.time)).compactMap { sample, last in
+            guard sample.rate > 0, sample.filesPerSecond * Double(smallFile) <= sample.rate else { return nil }
+            return (sample.rate, max(0, sample.time - last))
+        }
+    }
+}

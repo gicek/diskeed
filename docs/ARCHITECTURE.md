@@ -1,0 +1,145 @@
+# Architecture
+
+How Diskeed is built, what each part guarantees, and which system interfaces it relies on. Behavior is described in [DESIGN.md](DESIGN.md).
+
+## Structure
+
+```text
+DiskeedFinderExtension ──request──▶ Diskeed        diskeed-cli
+ (sandboxed)                       (SwiftUI app)        │
+                                        └──────┬────────┘
+                                               ▼
+                                         DiskeedCore
+              Transfer · Finder · Space · Hardware · Benchmark · Support
+```
+
+| Part | Location | Role |
+|---|---|---|
+| `DiskeedCore` | `Packages/DiskeedKit/` | Copying, estimates, diagnosis, scanning, hardware and benchmarks. No interface |
+| `Diskeed` | `Diskeed/` | Presents state and schedules work. One folder per feature, shared controls in `Components/` |
+| `DiskeedFinderExtension` | `FinderExtension/` | Builds the Finder menu and sends paths to the app |
+| `diskeed-cli` | `cli/` | Runs the core from a terminal. Bundled with the app |
+
+The project uses Swift 6 with complete concurrency checking and has no third-party dependencies. App models run on the main actor. Copying, scanning, benchmarks and hardware reads run on background threads and publish snapshots.
+
+## Copying
+
+`CopyPlanner` lists the sources and separates problems, which prevent the copy, from warnings. `CopyEngine` then guarantees:
+
+- **Sources are only read.** A copy into its own source is refused, and folders that are symbolic links at the destination are not followed. A source that changes while it is copied is reported as failed.
+- **A file is complete or absent.** Data goes to a temporary `.diskeed-part` file, which is renamed when complete. Unless the user chose to overwrite, the rename does not replace an existing file.
+- **One bad file does not stop the copy.** A full, read-only or disconnected destination does.
+- **Retry works per file.** An interrupted file starts over.
+- **Metadata is kept** where the destination supports it: times, permissions, extended attributes, ACLs and symbolic links.
+
+The list of items exists only until the copy ends. The result page uses the totals, and Retry lists the sources again.
+
+The volume is synchronized before the copy is reported as finished. Verification reads the files written in this run again and compares SHA-256 values. Skipped and cloned files are not verified.
+
+Files on the same APFS volume are cloned. Otherwise, files under 64 MB are copied by eight workers, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
+
+`fcopyfile` writes an extra `._` file per file on exFAT, which halves the speed for small files. Files without metadata worth keeping therefore get only their times and permissions set. Existing `._` files are recognized by their AppleDouble header and left out, since macOS recreates them.
+
+macOS also adds `com.apple.provenance` to new files by itself, which creates a `._` file on exFAT even if nothing else is stored. The engine therefore removes the `._` file of its own temporary file before the rename if it holds nothing else. When the user chose to leave out metadata, the engine copies no extended attributes to volumes without support for them, and always removes this file. Folders created by the copy follow when their content is complete. ACLs are lost on these volumes, as in any copy by macOS.
+
+`CopyPlanner` counts the new items that need a `._` file in `SplitMetadata`, and `shouldAskAboutMetadata` decides whether the app asks. macOS can create `._` files again when another program changes an item.
+
+### Network volumes
+
+SMB volumes behave differently from disks, and differently on each server. On them, the engine
+
+- gives temporary files a visible name. SMB marks names that begin with a dot as hidden, and servers can refuse extended attributes for hidden files.
+- sets the times after closing a file, because some servers set the modification date when a written file is closed.
+- uses the form of a name in which macOS lists it (`listedForm`). Otherwise macOS may not find an existing file whose name has accents or Hangul, although renaming would replace it.
+- writes without the cache and checks the result of closing a file, so that no failed write is missed.
+- skips what the volume does not offer: renaming without replacing, and permissions, which many servers accept but do not store.
+- ends the copy when the connection is lost, instead of reporting every remaining file. macOS takes about a minute to give up on a server. Temporary files may then stay on it.
+
+A server can report wrong permissions for a folder. `canCreateFiles` therefore creates and removes a temporary file before a copy is refused.
+
+Within one SMB volume, the server copies files from 1 MB by itself if it supports this, so their data does not pass through the Mac. `ServerCopy` uses a system call without a public declaration. If it is missing or fails, the data is copied through the Mac. The call cannot be interrupted: a pause takes effect after the current file, and a cancellation can take a few seconds. With verification, the data is always copied through the Mac, which has to read it anyway.
+
+## Estimates and diagnosis
+
+```text
+time      = bytes ÷ bandwidth + files × per-file overhead
+bandwidth = min(source read, target write)
+            1 ÷ (1 ÷ read + 1 ÷ write) on one disk
+```
+
+The values come from the disk's latest benchmark over the same link, or from typical values for the link, which are labeled as estimates. Progress follows estimated time rather than bytes, because small files hold little data but take much of the time.
+
+An actual speed of at least 70% of the expected speed is normal, and below 40% it is clearly low. `Diagnosis` then looks for causes: small files, a slower source or target, a full write cache, other programs, a USB 2.0 link, BOT instead of UASP, a hub, the cable, or heat. For Finder copies, small and large files are judged separately, because Finder's own work dominates small files.
+
+## Finder copies
+
+Finder publishes a `Progress` for each item it copies, visible only to subscribers of that item or its parent folder. `FinderWatcher` therefore uses FSEvents to learn where files appear in the home folder, `/Users/Shared`, `/Applications` and writable volumes, and subscribes there. Busy folders in `~/Library` are excluded. Subscribing during a copy also works.
+
+Finder adds 32 KB per item to its byte counts, which is subtracted. If the source is not visible, the source disk is inferred from disk reads. Copies under two seconds are not recorded.
+
+Apple does not document this behavior, so it can change with a macOS update.
+
+## Space
+
+`SpaceScanner` reads directories with `getattrlistbulk` on eight threads. Each thread finishes one directory before it opens the next, because nested reads can repeat entries endlessly on SMB volumes. Only folders and files of at least 20 MB stay in memory. Hard links count once, other volumes are not entered, and iCloud files are not downloaded. The startup disk is scanned at `/System/Volumes/Data`, where each file appears once.
+
+FSEvents keeps the result current. A saved scan contains the last event ID, so reopening it replays only later changes. Ten seconds after the page is closed, the index is saved and unloaded, and it is loaded again when the page opens. An index that cannot be saved stays in memory.
+
+`FolderInfo` counts content types for the info panel and the storage bar, by location first and file extension second. For the storage bar, `BreakdownModel` runs it in the background when a disk's content changed noticeably or the result is a day old. It gives way to copies, scans and benchmarks, and stops before a disk is ejected. The startup disk is included only with Full Disk Access, which avoids a series of permission prompts.
+
+## Hardware
+
+| Information | Source |
+|---|---|
+| Disk throughput | `IOBlockStorageDriver` statistics. Not available for network volumes |
+| App throughput | `proc_pid_rusage`, for the current user's processes |
+| USB and PCIe links | `IOUSBHostDevice`, `IOPCIDevice` |
+| Ports and transports | `IOPort`, `AppleHPMInterface*`, `IOPortTransportStateUSB3`, `IOThunderboltPort` |
+| Cable e-marker | `IOPortTransportComponentCCUSBPDSOPp`, decoded as a USB Power Delivery cable VDO |
+| Power | `IOPortFeaturePowerSource` |
+| Network connection of SMB volumes | `smbutil` for the address of the server and the SMB version, the routing table for the interface, CoreWLAN and the interface data for its speed |
+
+Volumes and ports are read on their own queue, because a server that answers slowly delays the list of volumes by seconds. Live rates continue meanwhile. Network volumes have no UUID, so saved benchmarks identify them by server and share.
+
+`NetworkInspector` finds the interface by connecting a UDP socket to the address, which looks up the route and sends nothing. `NetworkLink` is separate from `VolumeInfo`, because the speed of Wi-Fi changes all the time and would otherwise change the identity of saved benchmarks. The name of the Wi-Fi network is not read, since it needs access to the location.
+
+Most port fields are undocumented and vary by Mac and macOS version. A missing field is left out of the interface.
+
+## Benchmark
+
+The tests bypass the system cache, include the final flush in sequential write times and use random data, so neither caching nor compression inflates the results. Small-file tests follow the same steps as the copy engine, which makes their per-file cost usable for estimates. Test files go to a hidden folder on the disk, or to the user's Caches folder for the startup disk, and are removed afterwards. The next benchmark removes anything a crash left behind. On network volumes, the small-file test uses fewer files, because a server can take 100 ms for each.
+
+## Finder requests
+
+The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy.
+
+The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu.
+
+## Permissions
+
+The app is not sandboxed, because it works with disks and folders beyond those picked in a panel. It runs as the user, without a privileged helper, and uses the hardened runtime. Release builds omit `get-task-allow`, so that other processes cannot attach to an app with Full Disk Access.
+
+macOS offers no way to query Full Disk Access. `FullDiskAccess` tries to open files that it protects and treats only a permission error as missing access.
+
+## Languages
+
+Each bundle has its own string catalog, `Localizable.xcstrings`: the app, the Finder extension and `DiskeedCore`, whose texts are looked up with `localized`. `InfoPlist.xcstrings` translates the permission prompts. The English text in the code is the key, and the catalogs add English plural forms and the Chinese translations.
+
+`scripts/strings.swift` compares the catalogs with the texts that the compiler extracts from the code. `make check` fails if a translation is missing, unused or has other placeholders.
+
+Names that are saved or compared, such as `LinkInfo.name` and `VolumeInfo.profileKey`, do not depend on the language. The findings of a recorded Finder copy stay in the language in which they were recorded.
+
+## Saved data
+
+Settings are in `UserDefaults`. Everything else is in `~/Library/Application Support/Diskeed/`:
+
+| File | Content |
+|---|---|
+| `benchmarks.json` | The last 200 benchmarks |
+| `finder-copies.json` | The last 50 Finder copies, with file names and paths |
+| `breakdowns.json` | Content types per disk |
+| `scans/*.scan` | Saved scans. A damaged or outdated one is ignored, and the folder is scanned again |
+
+A damaged JSON file is kept with the extension `.damaged`, and Diskeed starts with an empty one.
+
+Formats only gain optional fields, so that older files still load. `FolderSummary.Kind` is stored by position: its cases are never reordered, and adding one discards saved breakdowns.

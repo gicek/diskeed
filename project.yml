@@ -1,0 +1,135 @@
+name: Diskeed
+# Generates Diskeed.xcodeproj, the Info.plist files and the entitlements (make project). Never commit or edit those.
+options:
+  developmentLanguage: en
+  defaultConfig: Debug
+  bundleIdPrefix: com.gicek
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "26.0"
+
+configFiles:
+  Debug: Config/Diskeed.xcconfig
+  Release: Config/Diskeed.xcconfig
+
+fileGroups:
+  - Config
+  - docs
+  - README.md
+  - AGENTS.md
+
+packages:
+  DiskeedKit:
+    path: Packages/DiskeedKit
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    GENERATE_INFOPLIST_FILE: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+  configs:
+    Release:
+      # Leaves out get-task-allow, so that other processes cannot attach to an app with Full Disk Access.
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+
+targets:
+  Diskeed:
+    type: application
+    platform: macOS
+    sources:
+      - path: Diskeed
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+      - target: DiskeedFinderExtension
+      - target: diskeed-cli
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    info:
+      path: Diskeed/Info.plist
+      properties:
+        CFBundleDisplayName: Diskeed
+        CFBundleLocalizations: [en, zh-Hans, zh-Hant]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconFile: AppIcon
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "© 2026 gicek"
+        NSRemovableVolumesUsageDescription: Diskeed benchmarks external disks, copies files and counts used space.
+        NSNetworkVolumesUsageDescription: Diskeed benchmarks network volumes, copies files and counts used space.
+        NSDesktopFolderUsageDescription: Diskeed copies files and counts used space.
+        NSDocumentsFolderUsageDescription: Diskeed copies files and counts used space.
+        NSDownloadsFolderUsageDescription: Diskeed copies files and counts used space.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.gicek.diskeed
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [diskeed]
+    # Not sandboxed and therefore without entitlements: the app works with disks and folders beyond those picked in a panel.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed
+        PRODUCT_NAME: Diskeed
+
+  DiskeedFinderExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: FinderExtension
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+    info:
+      path: FinderExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Diskeed
+        CFBundleLocalizations: [en, zh-Hans, zh-Hant]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        NSExtension:
+          NSExtensionAttributes: {}
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderSync
+    entitlements:
+      path: FinderExtension/FinderExtension.entitlements
+      properties:
+        # A Finder Sync extension must be sandboxed. Read access tells whether a right-clicked item is a folder.
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed.finder
+        PRODUCT_NAME: DiskeedFinderExtension
+
+  diskeed-cli:
+    type: tool
+    platform: macOS
+    sources:
+      - path: cli
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed.cli
+        PRODUCT_NAME: diskeed-cli
+        SKIP_INSTALL: YES
+
+schemes:
+  Diskeed:
+    build:
+      targets:
+        Diskeed: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,286 @@
+import XCTest
+@testable import DiskeedCore
+
+final class CopyEngineTests: DiskTestCase {
+    func testCopyPreservesEverything() throws {
+        try makeTree()
+        let s = CopyEngine(plan: plan(), verify: true).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, [])
+        XCTAssertEqual(s.cloned, 0); XCTAssertEqual(s.verified, 305)
+        XCTAssertEqual(s.bytesDone, s.bytesTotal); XCTAssertEqual(s.filesDone, s.filesTotal)
+        try assertIdentical(); assertNoParts()
+        let f = tmp + "/dst/src/données/small file.txt"
+        var st = stat(); stat(f, &st)
+        XCTAssertEqual(st.st_mode & 0o777, 0o640)
+        var buf = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(getxattr(f, "com.test.tag", &buf, 8, 0, 0), 5)
+        for p in ["/dst/src/sizes/large.bin", "/dst/src/many"] {
+            stat(tmp + p, &st); XCTAssertEqual(st.st_mtimespec.tv_sec, 1_600_000_000, p)
+        }
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: tmp + "/dst/src/broken"), "missing")
+    }
+
+    func testCloneOnSameVolume() throws {
+        try makeTree()
+        let p = plan(true); try XCTSkipUnless(p.canClone)
+        let s = CopyEngine(plan: p).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.written, 0); XCTAssertEqual(s.cloned, 305)
+        try assertIdentical()
+    }
+
+    func testRerunSkipsAndChangedFileKeepsBoth() throws {
+        try makeTree()
+        CopyEngine(plan: plan()).run()
+        let again = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(again.skipped, again.filesTotal); XCTAssertEqual(again.written, 0)
+
+        let old = try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/données/small file.txt"))
+        try write("src/données/small file.txt", 999)
+        CopyEngine(plan: plan()).run()
+        XCTAssertEqual(
+            try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/données/small file.txt")), old,
+            "The default policy must not overwrite")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/données/small file 2.txt")).count, 999)
+    }
+
+    func testOverwriteAndSkip() throws {
+        try write("src/a.txt", 100); try write("dst/src/a.txt", 5)
+        XCTAssertEqual(CopyEngine(plan: plan(), policy: .skip).run().skipped, 1)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/a.txt")).count, 5)
+        CopyEngine(plan: plan(), policy: .overwrite).run()
+        try assertIdentical()
+    }
+
+    func testCancelLeavesNoPartialFile() throws {
+        try write("src/big.bin", 600 << 20)
+        let e = CopyEngine(plan: plan())
+        DispatchQueue.global().async {
+            waitUntil { e.status.written > 0 }
+            e.cancel()
+        }
+        XCTAssertEqual(e.run().phase, .cancelled)
+        XCTAssertFalse(fm.fileExists(atPath: tmp + "/dst/src/big.bin")); assertNoParts()
+    }
+
+    func testPauseStopsProgress() throws {
+        try write("src/big.bin", 800 << 20)
+        let e = CopyEngine(plan: plan()), done = expectation(description: "done")
+        DispatchQueue.global().async {
+            e.run(); done.fulfill()
+        }
+        waitUntil { e.status.written > 0 }
+        e.setPaused(true)
+        // Blocks that were already being written may still finish.
+        var written: Int64 = -1
+        waitUntil {
+            defer { written = e.status.written; usleep(200_000) }
+            return written == e.status.written
+        }
+        usleep(300_000)
+        XCTAssertEqual(e.status.written, written)
+        XCTAssertLessThan(written, 800 << 20)
+        e.setPaused(false); wait(for: [done], timeout: 60)
+        XCTAssertEqual(e.status.phase, .finished); XCTAssertLessThan(e.status.elapsed, 60)
+        try assertIdentical()
+    }
+
+    func testDifferentSymlinkKeepsBoth() throws {
+        try fm.createSymbolicLink(atPath: tmp + "/src/same", withDestinationPath: "a")
+        try fm.createSymbolicLink(atPath: tmp + "/src/other", withDestinationPath: "new")
+        try fm.createDirectory(atPath: tmp + "/dst/src", withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: tmp + "/dst/src/same", withDestinationPath: "a")
+        try fm.createSymbolicLink(atPath: tmp + "/dst/src/other", withDestinationPath: "old")
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.skipped, 1)
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: tmp + "/dst/src/other"), "old")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: tmp + "/dst/src/other 2"), "new")
+    }
+
+    func testNeverWritesThroughSymlinkedFolder() throws {
+        try write("src/a.bin", 5000)
+        try fm.createSymbolicLink(atPath: tmp + "/dst/src", withDestinationPath: tmp + "/src")
+        let before = try fm.attributesOfItem(atPath: tmp + "/src/a.bin")[.systemFileNumber] as? Int
+        XCTAssertEqual(CopyEngine(plan: plan(), policy: .overwrite).run().phase, .failed)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: tmp + "/src/a.bin")[.systemFileNumber] as? Int, before)
+    }
+
+    func testRetryRestoresFolderMetadata() throws {
+        try write("src/sub/a.bin", 5000)
+        chmod(tmp + "/src/sub", 0o755)
+        var t = [timeval(tv_sec: 1_600_000_000, tv_usec: 0), timeval(tv_sec: 1_600_000_000, tv_usec: 0)]
+        utimes(tmp + "/src/sub", &t)
+        // As after an interruption: the folders exist, but their permissions are not restored yet.
+        for d in ["/dst/src", "/dst/src/sub"] { mkdir(tmp + d, 0o700) }
+        let e = CopyEngine(plan: plan(), resuming: ["src", "src/sub"])
+        XCTAssertEqual(e.run().phase, .finished)
+        XCTAssertEqual(e.createdDirectories, ["src", "src/sub"])
+        let a = try fm.attributesOfItem(atPath: tmp + "/dst/src/sub")
+        XCTAssertEqual(a[.posixPermissions] as? Int, 0o755)
+        XCTAssertEqual((a[.modificationDate] as? Date)?.timeIntervalSince1970, 1_600_000_000)
+    }
+
+    func testUnreadableFileIsReportedNotFatal() throws {
+        try write("src/ok", 10); try write("src/secret", 10); chmod(tmp + "/src/secret", 0)
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures.count, 1)
+        XCTAssertTrue(fm.fileExists(atPath: tmp + "/dst/src/ok")); assertNoParts()
+    }
+
+    func testPlannerRejectsDangerousTargets() throws {
+        try write("src/a/b", 1)
+        let v = VolumeInspector.all()
+        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/src"], destination: tmp + "/src/a", volumes: v).isReady)
+        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/src"], destination: tmp, volumes: v).isReady)
+        XCTAssertFalse(CopyPlanner.plan(sources: [tmp + "/nope"], destination: tmp, volumes: v).isReady)
+    }
+
+    func testAppleDoubleDetection() throws {
+        try Data([0, 5, 0x16, 7, 0, 2]).write(to: URL(fileURLWithPath: tmp + "/._a"))
+        try Data("A file of the user".utf8).write(to: URL(fileURLWithPath: tmp + "/._b"))
+        XCTAssertTrue(CopyPlanner.isAppleDouble(tmp + "/._a"))
+        XCTAssertFalse(CopyPlanner.isAppleDouble(tmp + "/._b"))
+    }
+
+    private func run(_ tool: String, _ arguments: String...) throws -> (status: Int32, output: String) {
+        let p = Process(), pipe = Pipe(); p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = arguments; p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+        try p.run()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return (p.terminationStatus, output)
+    }
+
+    /// Uses a small exFAT image, where macOS stores metadata in ._ files.
+    func testOmitsMetadataFilesOnExFAT() throws {
+        try write("src/folder/plain", 5000); try write("src/folder/tagged", 5000); try write("src/large", 70 << 20)
+        try write("src/._mine", 100)  // Not metadata, only a similar name
+        setxattr(tmp + "/src/folder/tagged", "com.test.tag", "hello", 5, 0, 0)
+        let image = tmp + "/t.dmg", mount = tmp + "/mount"
+        try XCTSkipUnless(
+            run("/usr/bin/hdiutil", "create", "-size", "300m", "-fs", "ExFAT", "-volname", "T", image).status == 0, "No disk image")
+        try XCTSkipUnless(
+            run("/usr/bin/hdiutil", "attach", image, "-nobrowse", "-mountpoint", mount).status == 0, "The image could not be attached")
+        defer { _ = try? run("/usr/bin/hdiutil", "detach", mount, "-force") }
+        try write("src/access", 10)
+        XCTAssertEqual(try run("/bin/chmod", "+a", "everyone deny delete", tmp + "/src/access").status, 0)
+        defer { _ = try? run("/bin/chmod", "-N", tmp + "/src/access") }
+        XCTAssertFalse(supportsExtendedAttributes(mount)); XCTAssertTrue(supportsExtendedAttributes(tmp))
+
+        func copy(to folder: String, metadataFiles: Bool, policy: ConflictPolicy = .smart) throws -> [String] {
+            let target = mount + "/" + folder
+            try fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            var plan = CopyPlanner.plan(sources: [tmp + "/src"], destination: target, volumes: VolumeInspector.all())
+            XCTAssertEqual(plan.splitMetadata.items, folder == "with" && policy == .overwrite ? 0 : 1)  // Only new items count
+            XCTAssertEqual(plan.splitMetadata.personal, 0)
+            plan.targetVolume = nil
+            let s = CopyEngine(plan: plan, policy: policy, verify: true, metadataFiles: metadataFiles).run()
+            XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, [])
+            // FileManager hides ._ files on exFAT, readdir does not.
+            return try run("/usr/bin/find", target, "-name", "._*").output.split(separator: "\n")
+                .map { String($0.dropFirst(target.count + 1)) }.sorted()
+        }
+        // The attribute that macOS adds to every file does not get a ._ file, nor do ACLs, which macOS cannot store there.
+        XCTAssertEqual(try copy(to: "with", metadataFiles: true), ["src/._mine", "src/folder/._tagged"])
+        XCTAssertEqual(getxattr(mount + "/with/src/folder/tagged", "com.test.tag", nil, 0, 0, 0), 5)
+        XCTAssertEqual(try copy(to: "without", metadataFiles: false), ["src/._mine"])
+        // Overwriting also removes the metadata of the replaced files.
+        XCTAssertFalse(try copy(to: "with", metadataFiles: false, policy: .overwrite).contains("src/folder/._tagged"))
+        XCTAssertEqual(
+            try Data(contentsOf: URL(fileURLWithPath: mount + "/without/src/._mine")),
+            try Data(contentsOf: URL(fileURLWithPath: tmp + "/src/._mine")))
+    }
+
+    func testSourcePaths() throws {
+        try write("src/folder/a", 10)
+        for source in [tmp + "/src", tmp + "/src//"] {
+            let p = CopyPlanner.plan(sources: [source], destination: tmp + "/dst", volumes: [])
+            XCTAssertEqual(p.directories.map(\.source), [tmp + "/src", tmp + "/src/folder"])
+            XCTAssertEqual(p.files.map(\.source), [tmp + "/src/folder/a"])
+            XCTAssertEqual(p.files.map(\.relative), ["src/folder/a"])
+        }
+    }
+
+    func testDiscardedPlanKeepsTotals() throws {
+        try write("src/a", 10)
+        var p = plan()
+        XCTAssertTrue(p.isReady)
+        p.discardItems()
+        XCTAssertFalse(p.isReady); XCTAssertEqual(p.totalBytes, 10); XCTAssertEqual(p.sources, [tmp + "/src"])
+    }
+
+    func testCountsMetadata() throws {
+        var m = SplitMetadata()
+        func add(_ name: String, _ attribute: String?, _ size: Int = 5) throws {
+            try write("src/" + name, 10)
+            if let attribute {
+                XCTAssertEqual(setxattr(tmp + "/src/" + name, attribute, [UInt8](repeating: 1, count: size), size, 0, 0), 0)
+            }
+            m.add(tmp + "/src/" + name, cluster: 131_072)
+        }
+        try add("plain", nil)
+        XCTAssertEqual(m, SplitMetadata())
+        try add("downloaded", "com.apple.metadata:kMDItemWhereFroms", 100)
+        try add("no tags left", "com.apple.metadata:_kMDItemUserTags", 42)
+        XCTAssertEqual(m, SplitMetadata(items: 2, personal: 0, bytes: 2 * 131_072))
+        try add("tagged", "com.apple.metadata:_kMDItemUserTags", 60)
+        try add("fork", "com.apple.ResourceFork", 200_000)
+        XCTAssertEqual(m, SplitMetadata(items: 4, personal: 2, bytes: 5 * 131_072))
+        XCTAssertEqual(plan().splitMetadata, SplitMetadata(), "APFS stores metadata itself")
+    }
+
+    func testAsksOnlyWhenMetadataMatters() {
+        func asks(content: Int64, metadata: Int64, free: Int64 = 1 << 40) -> Bool {
+            var p = CopyPlan()
+            p.allocatedBytes = content
+            p.splitMetadata = SplitMetadata(items: 1, bytes: metadata)
+            p.targetVolume = VolumeInfo(
+                path: "/Volumes/T", name: "T", kind: .external, fileSystem: "exfat", total: 1 << 40, available: free, blockSize: 131_072,
+                readOnly: false, bsdName: nil, wholeDisk: nil, model: nil, protocolName: "", link: nil, portKey: nil, usb: nil,
+                viaHub: false, uuid: nil)
+            return p.shouldAskAboutMetadata
+        }
+        XCTAssertTrue(asks(content: 200_000_000, metadata: 150_000_000))
+        XCTAssertFalse(asks(content: 200_000_000, metadata: 50_000_000), "Too little space to matter")
+        XCTAssertFalse(asks(content: 100_000_000_000, metadata: 150_000_000), "A small share of a large copy")
+        XCTAssertTrue(asks(content: 900, metadata: 200, free: 1000), "Only fits without metadata")
+        XCTAssertFalse(asks(content: 900, metadata: 0, free: 1000))
+    }
+
+    /// Volumes with extended attributes keep the metadata, whatever the setting.
+    func testMetadataIsKeptOnAPFS() throws {
+        try write("src/a", 10); setxattr(tmp + "/src/a", "com.test.tag", "hello", 5, 0, 0)
+        XCTAssertEqual(CopyEngine(plan: plan(), metadataFiles: false).run().phase, .finished)
+        XCTAssertEqual(getxattr(tmp + "/dst/src/a", "com.test.tag", nil, 0, 0, 0), 5)
+    }
+
+    /// Plain files use the fast path for metadata, others the complete one. Neither may lose anything.
+    func testMetadataWithoutClone() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("fs-meta-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let src = root.appendingPathComponent("src"), out = root.appendingPathComponent("out"), fm = FileManager.default
+        try fm.createDirectory(at: src, withIntermediateDirectories: true);
+        try fm.createDirectory(at: out, withIntermediateDirectories: true)
+        let born = Date(timeIntervalSince1970: 1_500_000_000), changed = Date(timeIntervalSince1970: 1_600_000_000)
+        for n in ["plain", "tagged", "readonly"] { try Data(repeating: 7, count: 5000).write(to: src.appendingPathComponent(n)) }
+        XCTAssertEqual(setxattr(src.appendingPathComponent("tagged").path, "user.note", "hi", 2, 0, 0), 0)
+        for n in ["plain", "tagged", "readonly"] {
+            try fm.setAttributes(
+                [.creationDate: born, .modificationDate: changed, .posixPermissions: n == "readonly" ? 0o444 : 0o640],
+                ofItemAtPath: src.appendingPathComponent(n).path)
+        }
+        try fm.setAttributes([.modificationDate: changed], ofItemAtPath: src.path)
+        var plan = CopyPlanner.plan(sources: [src.path], destination: out.path, volumes: VolumeInspector.all())
+        plan.targetVolume = nil  // Prevents cloning, which forces a byte-by-byte copy
+        XCTAssertFalse(plan.canClone)
+        let s = CopyEngine(plan: plan).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, []); XCTAssertEqual(s.cloned, 0)
+        for n in ["plain", "tagged", "readonly"] {
+            let a = try fm.attributesOfItem(atPath: out.appendingPathComponent("src/\(n)").path)
+            XCTAssertEqual(a[.creationDate] as? Date, born, n); XCTAssertEqual(a[.modificationDate] as? Date, changed, n)
+            XCTAssertEqual(a[.posixPermissions] as? Int, n == "readonly" ? 0o444 : 0o640, n)
+        }
+        var b = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(getxattr(out.appendingPathComponent("src/tagged").path, "user.note", &b, 8, 0, 0), 2)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: out.appendingPathComponent("src").path)[.modificationDate] as? Date, changed)
+    }
+}

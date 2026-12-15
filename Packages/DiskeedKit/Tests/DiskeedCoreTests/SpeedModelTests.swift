@@ -1,0 +1,87 @@
+import XCTest
+@testable import DiskeedCore
+
+final class SpeedModelTests: XCTestCase {
+    func testEstimate() {
+        var h = SizeHistogram()
+        for _ in 0..<10_000 { h.add(10_000) }
+        h.add(1_000_000_000)
+        let p = SpeedProfile(read: 1e9, write: 1e9, createOverhead: 1e-3, openOverhead: 0, measured: true, mediumWrite: 1e9)
+        let e = SpeedModel.estimate(h, from: p, to: p, sameDisk: false)
+        XCTAssertEqual(e.seconds, 11.1, accuracy: 0.01)
+        XCTAssertGreaterThan(e.smallFileShare, 0.9)
+        XCTAssertEqual(SpeedModel.estimate(h, from: p, to: p, sameDisk: true).bandwidth, 5e8, accuracy: 1)
+    }
+
+    func testCacheCliff() {
+        let s = [Double](repeating: 900e6, count: 20) + [Double](repeating: 200e6, count: 20)
+        XCTAssertEqual(CacheCliff(s)!.bytes, 9e9, accuracy: 5e8)
+        XCTAssertNil(CacheCliff([Double](repeating: 5e8, count: 40)))
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(Fmt.bytes(0), "0 B"); XCTAssertEqual(Fmt.bytes(999_999), "1.00 MB")
+        XCTAssertEqual(Fmt.rate(1.5e9), "1.50 GB/s"); XCTAssertEqual(Fmt.rate(.nan), "0 KB/s")
+    }
+
+    /// From a real transfer: 180 GB of large files, then 120,000 small ones. This is not a full cache.
+    func testSmallFilePhaseIsNotCacheCliff() {
+        var s = (0..<520).map { TransferSample(time: Double($0) / 2, rate: 650e6, filesPerSecond: 120) }
+        s += (520..<980).map { TransferSample(time: Double($0) / 2, rate: 18.6e6, filesPerSecond: 560) }
+        XCTAssertNil(CacheCliff(Diagnosis.largeFiles(s)))
+        let real = (0..<100).map { TransferSample(time: Double($0) / 2, rate: $0 < 50 ? 900e6 : 200e6, filesPerSecond: 0) }
+        XCTAssertNotNil(CacheCliff(Diagnosis.largeFiles(real)))
+    }
+
+    /// A long copy keeps fewer samples from its beginning, so each one counts with its duration.
+    func testCacheCliffWithThinnedSamples() throws {
+        var s = (1...20).map { TransferSample(time: Double($0) * 2, rate: 1e9, filesPerSecond: 0) }
+        s += (1...20).map { TransferSample(time: 40 + Double($0) / 2, rate: 2e8, filesPerSecond: 0) }
+        let cliff = try XCTUnwrap(CacheCliff(Diagnosis.largeFiles(s)))
+        XCTAssertEqual(cliff.bytes, 40e9, accuracy: 1)
+        XCTAssertEqual(cliff.after, 2e8, accuracy: 1)
+    }
+
+    private func status(bytesDone: Int64, filesDone: Int) -> (TransferStatus, TransferEstimate) {
+        var h = SizeHistogram()
+        h.add(1_000_000_000)
+        for _ in 0..<999 { h.add(1000) }
+        let p = SpeedProfile(read: 1e9, write: 1e9, createOverhead: 0.009, openOverhead: 0, measured: true, mediumWrite: 1e9)
+        var s = TransferStatus()
+        s.bytesTotal = h.totalBytes
+        s.filesTotal = h.totalCount
+        s.bytesDone = bytesDone
+        s.filesDone = filesDone
+        return (s, SpeedModel.estimate(h, from: p, to: p, sameDisk: false))
+    }
+
+    func testProgressFollowsTime() {
+        // Almost all data is copied, but nearly all of the time is still ahead.
+        var (s, e) = status(bytesDone: 1_000_000_000, filesDone: 1)
+        XCTAssertLessThan(s.fraction(e), 0.15)
+        XCTAssertGreaterThan(s.fraction(nil), 0.99)
+        s.phase = .finished
+        XCTAssertGreaterThan(s.fraction(e), 0.99)
+        s.phase = .verifying
+        s.written = 100
+        s.verifyBytes = 25
+        XCTAssertEqual(s.fraction(e), 0.25)
+    }
+
+    func testRemainingTimeFollowsActualSpeed() throws {
+        var (s, e) = status(bytesDone: 1_000_000_000, filesDone: 1)
+        XCTAssertNil(s.remaining(e), "Too early for an estimate")
+        // The first part took three times as long as expected.
+        s.copyElapsed = 3 * 1.009
+        XCTAssertEqual(try XCTUnwrap(s.remaining(e)), 3 * 999 * 0.009, accuracy: 0.1)
+        s.phase = .flushing
+        XCTAssertNil(s.remaining(e))
+    }
+
+    func testAxisTicks() {
+        XCTAssertEqual(AxisTicks.values(upTo: 11.5, count: 3), [0, 5, 10])
+        XCTAssertEqual(AxisTicks.values(upTo: 100, count: 4), [0, 50, 100])
+        XCTAssertEqual(AxisTicks.values(upTo: 60, count: 6), [0, 10, 20, 30, 40, 50, 60])
+        XCTAssertEqual(AxisTicks.values(upTo: 0, count: 3), [0])
+    }
+}

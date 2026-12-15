@@ -1,0 +1,9 @@
+// Build settings of all targets. Signing comes from Diskeed.local.xcconfig, if it exists.
+//
+// The default is an ad hoc signature, which works on every Mac. But macOS treats each build as a new app and asks for
+// permissions again. To keep them, copy Diskeed.local.xcconfig.example to Diskeed.local.xcconfig and enter your team.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Diskeed.local.xcconfig"

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "indentation": { "spaces": 4 },
+  "lineLength": 140,
+  "maximumBlankLines": 1,
+  "respectsExistingLineBreaks": true,
+  "lineBreakBeforeEachArgument": false,
+  "spacesBeforeEndOfLineComments": 2,
+  "indentConditionalCompilationBlocks": false,
+  "rules": {
+    "NoBlockComments": true,
+    "NeverForceUnwrap": false,
+    "OneVariableDeclarationPerLine": false,
+    "AlwaysUseLowerCamelCase": true,
+    "BeginDocumentationCommentWithOneLineSummary": false
+  }
+}

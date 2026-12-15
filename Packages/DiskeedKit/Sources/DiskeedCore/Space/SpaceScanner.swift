@@ -1,0 +1,465 @@
+import CoreServices
+import Foundation
+
+public struct SpaceItem: Identifiable, Hashable, Sendable {
+    public var id: String { path }
+    public let path: String
+    public let name: String
+    public let isDirectory: Bool
+    public let allocated: Int64
+    public let logical: Int64
+    public let files: Int
+    public let denied: Bool
+}
+
+public struct SpaceProgress: Sendable, Hashable {
+    public var files = 0
+    public var directories = 0
+    public var allocated: Int64 = 0
+    public var denied = 0
+    public var current = ""
+    public var seconds = 0.0
+    public init(files: Int = 0, directories: Int = 0, allocated: Int64 = 0, denied: Int = 0, current: String = "", seconds: Double = 0) {
+        self.files = files; self.directories = directories; self.allocated = allocated
+        self.denied = denied; self.current = current; self.seconds = seconds
+    }
+}
+
+/// An index of folder sizes. Only folders and large files have their own entry. Small files count towards their folder.
+/// Public methods are thread-safe. A scanner is used for one `scan` or `load` and cannot continue after `cancel`.
+public final class SpaceScanner: @unchecked Sendable {
+    public static let bigFileLimit: Int64 = 20 << 20
+
+    struct Node {
+        var name: String
+        var ownAlloc: Int64 = 0, ownLogical: Int64 = 0
+        var alloc: Int64 = 0, logical: Int64 = 0
+        var parent: Int32
+        /// The children form a linked list, since an array per folder takes up much more memory. -1 ends it.
+        var firstChild: Int32 = -1, next: Int32 = -1
+        var ownFiles: Int32 = 0, files: Int32 = 0
+        var denied = false, dead = false
+    }
+    struct BigFile { var name: String; var allocated: Int64; var logical: Int64 }
+
+    public let root: String
+    let cacheURL: URL
+    private let device: Int32
+    private let lock = NSLock()
+    private let walk = DirectoryWalk<(Int32, String)>()
+    private var nodes = ChunkedArray<Node>()
+    private var big: [Int32: [BigFile]] = [:]
+    /// Inode of a hard link and the directory that counts it.
+    private var links: [UInt64: Int32] = [:]
+    private var current = ""
+    private var directoryCount = 0, deniedCount = 0
+    /// The index covers the whole folder. Only then it can be saved.
+    private var isComplete = false
+    private var started = 0.0, finishedIn = 0.0
+
+    private let stream = Locked<EventStream?>(nil)
+    private let eventQueue = DispatchQueue(label: "diskeed.fsevents", qos: .utility)
+    private var held: [EventStream.Event] = []
+    private var ready = false
+    private var lastEvent: UInt64 = 0
+    /// Called on a background thread after the content changed.
+    public var onChange: (@Sendable () -> Void)?
+
+    /// caches: the folder for saved scans, by default in the data folder of the app.
+    public init?(root: String, caches: URL = AppFiles.directory.appendingPathComponent("scans", isDirectory: true)) {
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard realpath(root, &buf) != nil, let e = DirEntry.stat(String(cBuffer: buf)), e.kind == .directory else { return nil }
+        self.root = String(cBuffer: buf)
+        device = e.device
+        cacheURL = Self.cacheURL(self.root, in: caches)
+    }
+
+    public func cancel() { walk.cancel() }
+
+    public var progress: SpaceProgress {
+        lock.lock(); defer { lock.unlock() }
+        guard let r = nodes.first else { return SpaceProgress() }
+        return SpaceProgress(
+            files: Int(r.files), directories: directoryCount, allocated: r.alloc, denied: deniedCount,
+            current: DataVolume.display(current), seconds: finishedIn > 0 ? finishedIn : started > 0 ? now() - started : 0)
+    }
+
+    // MARK: Scanning
+
+    /// A complete scan. Blocks, and returns whether it ran to the end.
+    public func scan(threads: Int = 8) -> Bool {
+        startWatching(since: UInt64(kFSEventStreamEventIdSinceNow))
+        lock.lock()
+        nodes = ChunkedArray(); nodes.append(Node(name: root, parent: -1)); big = [:]; links = [:]
+        directoryCount = 0; deniedCount = 0; started = now(); finishedIn = 0
+        lock.unlock()
+        let ok = walk.run([(0, root)], threads: threads) { [self] job, reader in
+            lock.withLock { current = job.1 }
+            let list = try? reader.list(job.1)
+            return lock.withLock { apply(list, job.0, job.1) }
+        }
+        lock.lock()
+        finishedIn = now() - started; isComplete = ok
+        lock.unlock()
+        if ok { releaseHeldEvents() } else { stopWatching() }
+        return ok
+    }
+
+    /// Updates the totals of one directory and returns new subdirectories to scan. The caller holds the lock.
+    private func apply(_ list: [DirEntry]?, _ id: Int32, _ path: String) -> [(Int32, String)] {
+        let i = Int(id)
+        guard !nodes[i].dead else { return [] }
+        guard let list else {
+            // Keep the existing numbers of an unreadable directory and only mark it.
+            if !nodes[i].denied { nodes[i].denied = true; deniedCount += 1 }
+            return []
+        }
+        if nodes[i].denied { nodes[i].denied = false; deniedCount -= 1 }
+        var alloc: Int64 = 0, logical: Int64 = 0, files = 0
+        var bigs: [BigFile] = [], subdirs: [String] = []
+        for e in list {
+            if e.kind == .directory {
+                if e.device == device { subdirs.append(e.name) }  // Leave out other volumes mounted here.
+                continue
+            }
+            files += 1
+            if e.links > 1 {
+                if let owner = links[e.fileID], owner != id, !nodes[Int(owner)].dead { continue }
+                // Several hard links in one directory count once as well.
+                if seen.contains(e.fileID) { continue }
+                seen.insert(e.fileID); links[e.fileID] = id
+            }
+            alloc += e.allocated; logical += e.logical
+            if e.allocated >= Self.bigFileLimit { bigs.append(BigFile(name: e.name, allocated: e.allocated, logical: e.logical)) }
+        }
+        seen.removeAll(keepingCapacity: true)
+        big[id] = bigs.isEmpty ? nil : bigs
+
+        let da = alloc - nodes[i].ownAlloc, dl = logical - nodes[i].ownLogical, df = files - Int(nodes[i].ownFiles)
+        nodes[i].ownAlloc = alloc; nodes[i].ownLogical = logical; nodes[i].ownFiles = Int32(clamping: files)
+        propagate(id, da, dl, df)
+
+        var existing: [String: Int32] = [:]
+        for c in children(id) { existing[nodes[Int(c)].name] = c }
+        var fresh: [(Int32, String)] = []
+        let base = path == "/" ? "" : path
+        for n in subdirs where existing.removeValue(forKey: n) == nil {
+            let c = Int32(nodes.count)
+            nodes.append(Node(name: n, parent: id, next: nodes[i].firstChild))
+            nodes[i].firstChild = c
+            directoryCount += 1
+            fresh.append((c, base + "/" + n))
+        }
+        for (_, gone) in existing { remove(gone) }
+        return fresh
+    }
+    private var seen = Set<UInt64>()
+
+    private func children(_ id: Int32) -> [Int32] {
+        var out: [Int32] = [], c = nodes[Int(id)].firstChild
+        while c >= 0 { out.append(c); c = nodes[Int(c)].next }
+        return out
+    }
+
+    private func propagate(_ id: Int32, _ a: Int64, _ l: Int64, _ f: Int) {
+        guard a != 0 || l != 0 || f != 0 else { return }
+        var p = id
+        while p >= 0 {
+            nodes[Int(p)].alloc += a; nodes[Int(p)].logical += l; nodes[Int(p)].files += Int32(clamping: f)
+            p = nodes[Int(p)].parent
+        }
+    }
+
+    private func remove(_ id: Int32) {
+        let n = nodes[Int(id)]
+        propagate(n.parent, -n.alloc, -n.logical, -Int(n.files))
+        if nodes[Int(n.parent)].firstChild == id {
+            nodes[Int(n.parent)].firstChild = n.next
+        } else if let before = children(n.parent).first(where: { nodes[Int($0)].next == id }) {
+            nodes[Int(before)].next = n.next
+        }
+        var pending = [id]
+        while let x = pending.popLast() {
+            pending.append(contentsOf: children(x))
+            if nodes[Int(x)].denied { deniedCount -= 1 }
+            nodes[Int(x)] = Node(name: "", parent: -1, dead: true)
+            big[x] = nil
+            directoryCount -= 1
+        }
+    }
+
+    // MARK: Queries
+
+    private func find(_ path: String) -> Int32? {
+        guard !nodes.isEmpty else { return nil }
+        if path == root { return 0 }
+        let base = root == "/" ? "/" : root + "/"
+        guard path.hasPrefix(base) else { return nil }
+        var id: Int32 = 0
+        for part in path.dropFirst(base.count).split(separator: "/") {
+            guard let c = children(id).first(where: { nodes[Int($0)].name == part }) else { return nil }
+            id = c
+        }
+        return id
+    }
+
+    private func path(_ id: Int32) -> String {
+        var parts: [String] = [], p = id
+        while p > 0 { parts.append(nodes[Int(p)].name); p = nodes[Int(p)].parent }
+        return ((root == "/" ? [""] : [root]) + parts.reversed()).joined(separator: "/")
+    }
+
+    private func item(_ c: Int32, _ path: String) -> SpaceItem {
+        let n = nodes[Int(c)]
+        return SpaceItem(
+            path: path, name: n.name, isDirectory: true, allocated: n.alloc, logical: n.logical,
+            files: Int(n.files), denied: n.denied)
+    }
+
+    public func summary(_ path: String) -> SpaceItem? {
+        lock.lock(); defer { lock.unlock() }
+        return find(path).map { item($0, path) }
+    }
+
+    /// Subdirectories, largest first.
+    public func subdirectories(_ path: String) -> [SpaceItem] {
+        lock.lock(); defer { lock.unlock() }
+        guard let id = find(path) else { return [] }
+        return children(id).map { item($0, path + "/" + nodes[Int($0)].name) }
+            .sorted { $0.allocated > $1.allocated }
+    }
+
+    /// Everything in a folder: subdirectories from the index, files read from the disk.
+    public func contents(_ path: String) -> [SpaceItem] {
+        let files = ((try? BulkReader().list(path)) ?? []).filter { $0.kind != .directory }.map {
+            SpaceItem(
+                path: path + "/" + $0.name, name: $0.name, isDirectory: false, allocated: $0.allocated,
+                logical: $0.logical, files: 1, denied: false)
+        }
+        return (subdirectories(path) + files).sorted { $0.allocated > $1.allocated }
+    }
+
+    public func largestFiles(limit: Int = 200, under path: String? = nil) -> [SpaceItem] {
+        lock.lock(); defer { lock.unlock() }
+        let prefix = path.map { $0 == root ? "" : $0 + "/" } ?? ""
+        var all = big.flatMap { id, fs in fs.map { (id, $0) } }
+        all.sort { $0.1.allocated > $1.1.allocated }
+        var out: [SpaceItem] = []
+        for (id, f) in all {
+            let p = self.path(id) + "/" + f.name
+            guard prefix.isEmpty || p.hasPrefix(prefix) else { continue }
+            out.append(
+                SpaceItem(path: p, name: f.name, isDirectory: false, allocated: f.allocated, logical: f.logical, files: 1, denied: false))
+            if out.count == limit { break }
+        }
+        return out
+    }
+
+    // MARK: Live updates
+
+    private func startWatching(since: UInt64) {
+        stopWatching()
+        eventQueue.sync {
+            held = []; ready = false; lastEvent = FSEventsGetCurrentEventId()
+        }
+        let new = EventStream(
+            [DataVolume.display(root)], since: since, latency: 1, flags: kFSEventStreamCreateFlagWatchRoot, queue: eventQueue
+        ) { [weak self] in self?.received($0) }
+        stream.withLock { $0 = new }
+    }
+
+    /// Ends live updates. The index stays as it is.
+    public func stopWatching() {
+        // Releases the stream outside the lock.
+        _ = stream.withLock { s in
+            defer { s = nil }
+            return s
+        }
+    }
+
+    private func received(_ events: [EventStream.Event]) {
+        lastEvent = max(lastEvent, events.last?.id ?? 0)
+        if ready { handle(events) } else { held.append(contentsOf: events) }
+    }
+
+    private func releaseHeldEvents() {
+        eventQueue.async { [self] in
+            ready = true; let h = held; held = []; handle(h)
+        }
+    }
+
+    private func handle(_ events: [EventStream.Event]) {
+        var paths: [String: Bool] = [:]
+        for e in events where !e.has(kFSEventStreamEventFlagHistoryDone) {
+            var p = e.path.count > 1 && e.path.hasSuffix("/") ? String(e.path.dropLast()) : e.path
+            if root.hasPrefix(DataVolume.path), !p.hasPrefix(DataVolume.path) { p = p == "/" ? DataVolume.path : DataVolume.path + p }
+            paths[p] = (paths[p] ?? false) || e.has(kFSEventStreamEventFlagMustScanSubDirs)
+        }
+        guard !paths.isEmpty else { return }
+        disableMaterializationOnThisThread()
+        let reader = BulkReader()
+        // Parents first, since a new subtree is scanned as a whole.
+        for (p, deep) in paths.sorted(by: { $0.key.count < $1.key.count }) { refresh(p, deep: deep, reader) }
+        onChange?()
+    }
+
+    private func refresh(_ path: String, deep: Bool, _ reader: BulkReader) {
+        var target = path
+        lock.lock()
+        // Go up to the closest known parent while the directory is not in the index.
+        while find(target) == nil, target.count > root.count { target = (target as NSString).deletingLastPathComponent }
+        var pending: [(Int32, String)] = find(target).map { [($0, target)] } ?? []
+        lock.unlock()
+        while let (id, p) = pending.popLast() {
+            if walk.isCancelled {
+                // The index misses this change but `lastEvent` is past it, so it must not be saved.
+                lock.withLock { isComplete = false }
+                return
+            }
+            var st = stat()
+            if lstat(p, &st) != 0, errno == ENOENT {
+                lock.lock(); if id > 0, !nodes[Int(id)].dead { remove(id) }; lock.unlock()
+                continue
+            }
+            let list = try? reader.list(p)
+            lock.lock()
+            let alive = !nodes[Int(id)].dead
+            let more = alive ? apply(list, id, p) : []
+            if deep, alive {
+                let known = Set(more.map(\.0))
+                pending.append(
+                    contentsOf: children(id).filter { !known.contains($0) }
+                        .map { ($0, p + "/" + nodes[Int($0)].name) })
+            }
+            lock.unlock()
+            pending.append(contentsOf: more)
+        }
+    }
+
+    // MARK: Saved scans
+
+    private static let magic: UInt64 = 0x4653_5045_4430_3031
+
+    private static func cacheURL(_ root: String, in dir: URL) -> URL {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in root.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return dir.appendingPathComponent(String(h, radix: 16) + ".scan")
+    }
+
+    private func eventsUUID() -> String? {
+        FSEventsCopyUUIDForDevice(device).flatMap { CFUUIDCreateString(nil, $0) as String? }
+    }
+
+    /// Saves the index together with the last event ID, so that `load` can catch up from there. Returns whether it was saved.
+    @discardableResult
+    public func save() -> Bool {
+        guard let uuid = eventsUUID() else { return false }
+        let event = eventQueue.sync { ready ? lastEvent : 0 }
+        guard event > 0 else { return false }
+        // Written in parts, because the data of a whole disk would need a large buffer.
+        let part = cacheURL.appendingPathExtension("part")
+        guard FileManager.default.createFile(atPath: part.path, contents: nil), let file = try? FileHandle(forWritingTo: part) else {
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: part) }
+        var d = Data(), written = true
+        func flush() {
+            do { try file.write(contentsOf: d) } catch { written = false }
+            d.removeAll(keepingCapacity: true)
+        }
+        func put<T>(_ v: T) { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
+        func put(_ s: String) { let u = Array(s.utf8); put(UInt32(u.count)); d.append(contentsOf: u) }
+        lock.lock()
+        guard isComplete else { lock.unlock(); try? file.close(); return false }
+        put(Self.magic); put(root); put(uuid); put(event); put(finishedIn)
+        // Number the nodes in preorder and leave out deleted ones.
+        var order: [Int32] = [], map = [Int32](repeating: -1, count: nodes.count), pending: [Int32] = [0]
+        while let x = pending.popLast() {
+            map[Int(x)] = Int32(order.count); order.append(x)
+            pending.append(contentsOf: children(x))
+        }
+        put(UInt32(order.count))
+        for x in order {
+            let n = nodes[Int(x)]
+            put(n.name); put(n.parent < 0 ? -1 : map[Int(n.parent)]); put(n.ownAlloc); put(n.ownLogical); put(n.ownFiles); put(n.denied)
+            let b = big[x] ?? []
+            put(UInt32(b.count))
+            for f in b { put(f.name); put(f.allocated); put(f.logical) }
+            if d.count > 1 << 18 { flush() }
+        }
+        let live = links.filter { map[Int($0.value)] >= 0 }
+        put(UInt32(live.count))
+        for (k, v) in live {
+            put(k); put(map[Int(v)])
+            if d.count > 1 << 18 { flush() }
+        }
+        lock.unlock()
+        flush()
+        guard written, (try? file.close()) != nil else { return false }
+        return rename(part.path, cacheURL.path) == 0
+    }
+
+    /// Loads the saved index and catches up with later changes.
+    public func load() -> Bool {
+        guard let uuid = eventsUUID(), let d = try? Data(contentsOf: cacheURL, options: .mappedIfSafe) else { return false }
+        var event: UInt64 = 0
+        let ok: Bool = d.withUnsafeBytes { raw in
+            var off = 0, bad = false
+            func get<T>(_ t: T.Type, _ zero: T) -> T {
+                guard !bad, off + MemoryLayout<T>.size <= raw.count else { bad = true; return zero }
+                defer { off += MemoryLayout<T>.size }
+                return raw.loadUnaligned(fromByteOffset: off, as: T.self)
+            }
+            func str() -> String {
+                let n = Int(get(UInt32.self, 0))
+                guard !bad, off + n <= raw.count else { bad = true; return "" }
+                defer { off += n }
+                return String(decoding: raw[off..<off + n], as: UTF8.self)
+            }
+            guard get(UInt64.self, 0) == Self.magic, str() == root, str() == uuid else { return false }
+            event = get(UInt64.self, 0)
+            let took = get(Double.self, 0)
+            let count = Int(get(UInt32.self, 0))
+            var ns = ChunkedArray<Node>(), bg: [Int32: [BigFile]] = [:], lk: [UInt64: Int32] = [:]
+            for i in 0..<count {
+                if bad { return false }
+                var n = Node(name: str(), parent: get(Int32.self, -1))
+                n.ownAlloc = get(Int64.self, 0); n.ownLogical = get(Int64.self, 0); n.ownFiles = get(Int32.self, 0)
+                n.denied = get(UInt8.self, 0) != 0
+                n.alloc = n.ownAlloc; n.logical = n.ownLogical; n.files = n.ownFiles
+                guard n.parent < Int32(i), (n.parent >= 0) == (i > 0) else { return false }
+                if n.parent >= 0 { n.next = ns[Int(n.parent)].firstChild; ns[Int(n.parent)].firstChild = Int32(i) }
+                ns.append(n)
+                let b = Int(get(UInt32.self, 0))
+                for _ in 0..<b {
+                    if bad { return false }
+                    bg[Int32(i), default: []].append(BigFile(name: str(), allocated: get(Int64.self, 0), logical: get(Int64.self, 0)))
+                }
+            }
+            for _ in 0..<Int(get(UInt32.self, 0)) {
+                if bad { return false }
+                let k = get(UInt64.self, 0), v = get(Int32.self, 0)
+                guard v >= 0, Int(v) < ns.count else { return false }
+                lk[k] = v
+            }
+            guard !bad, !ns.isEmpty else { return false }
+            var unreadable = ns[0].denied ? 1 : 0
+            for i in stride(from: ns.count - 1, to: 0, by: -1) {
+                if ns[i].denied { unreadable += 1 }
+                let p = Int(ns[i].parent)
+                ns[p].alloc += ns[i].alloc; ns[p].logical += ns[i].logical; ns[p].files += ns[i].files
+            }
+            lock.lock()
+            nodes = ns; big = bg; links = lk; finishedIn = max(took, 0.001); isComplete = true
+            directoryCount = ns.count - 1; deniedCount = unreadable
+            lock.unlock()
+            return true
+        }
+        guard ok else { return false }
+        startWatching(since: event)
+        guard !walk.isCancelled else { stopWatching(); return false }
+        releaseHeldEvents()
+        return true
+    }
+}

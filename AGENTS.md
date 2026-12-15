@@ -1,0 +1,65 @@
+# Repository rules
+
+These rules apply to everyone who changes this repository, human or agent. Scope and behavior are in [docs/DESIGN.md](docs/DESIGN.md), structure in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and commands in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Project
+
+| Item | Value |
+|---|---|
+| Product | Diskeed, a native macOS disk tool |
+| Targets | `Diskeed` (`Diskeed/`), `DiskeedFinderExtension` (`FinderExtension/`), `diskeed-cli` (`cli/`) |
+| Library | `DiskeedCore` and its tests, in `Packages/DiskeedKit/` |
+| Platform | macOS 26+, Swift 6 with complete concurrency checking |
+| Languages | Interface: English (source), Simplified and Traditional Chinese. Code, comments and documents: English |
+| Dependencies | System frameworks only |
+
+## Identifiers and formats
+
+- Never change the bundle identifiers (`com.gicek.diskeed`, `.finder`, `.cli`) or the URL scheme `diskeed`. Permissions and Finder requests depend on them.
+- Saved files and setting keys only gain optional fields. Never reorder `FolderSummary.Kind`.
+
+## Build
+
+- Build and run through the `Makefile`. Output belongs in the subfolders of `build/` and is not committed.
+- Change `project.yml`, never the generated project, Info.plist files or entitlements. A new entitlement needs a stated reason there.
+- Never commit certificates or `Config/*.local.xcconfig`.
+
+## Code
+
+- Decisions, estimates and diagnoses are testable functions in `DiskeedCore`. Only `Handoff` imports AppKit there. The app presents and schedules.
+- `Diskeed/<Feature>/` holds a page's models and views, `Components/` shared controls, and `App/` launch, navigation and system integration.
+- Scanning, copying and hardware reads never run on the main thread. Background analysis gives way to copies and stops before a disk is ejected.
+- Mark a closure `@Sendable` when it is created in a `@MainActor` type but runs on a background queue. Otherwise it crashes at run time without a compiler warning.
+- Treat IORegistry fields as optional. Leave out a missing value; never guess it.
+- Log with `Logger` (subsystem `com.gicek.diskeed`), and never log paths as public. Only `diskeed-cli` uses `print`.
+
+## Safety
+
+- Copy, never move. Never change or delete a source file. Delete only through Move to Trash, after a confirmation.
+- Write to a temporary file and rename it when complete. Never overwrite by default.
+- Open no network connections. Neither read nor show serial numbers.
+- The Finder extension only collects paths. Requests must pass `CopyRequest.take`, so that a web page cannot start a copy.
+
+## Texts
+
+- Write interface texts in English in the code: `LocalizedStringKey` in SwiftUI, `String(localized:)` elsewhere in the app, `localized` in `DiskeedCore`. Use `Text(verbatim:)` for text that needs no translation.
+- Run `make strings` after changing a text, and add both Chinese translations. Use the terms of macOS in each language.
+- Pass counts as `Int`, so that the catalog can hold singular and plural. Join texts with `Fmt.list` and `Fmt.labeled`, never with a fixed comma or colon.
+- Never save or compare a localized text. Use a stable name instead.
+
+## Interface
+
+- Follow the [interface rules](docs/DESIGN.md#interface-rules). In particular, changing data must not move the layout.
+- Label estimates, and show the numbers behind every diagnosis.
+
+## Done
+
+- `make check` passes without warnings. It covers format, tests, build and translations. New behavior in `DiskeedCore` has a test.
+- Tests use temporary folders and their own pasteboard names, never real settings, history or user files.
+- Interface changes are checked in a screenshot. Changes to the extension, permissions, hardware or copying go through the [manual checks](docs/DEVELOPMENT.md#testing). Say what was not tested.
+- The documents match the code. Write them in English, describe the current state only, and leave out dates, history, plans and personal information.
+
+## Commits
+
+- Commit only when asked. One change per commit, as `<type>(<scope>): <summary>` in the imperative.
+- When requirements are unclear, present options instead of guessing.

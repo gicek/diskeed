@@ -1,0 +1,211 @@
+import AppKit
+import DiskeedCore
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+final class SpaceModel {
+    enum Mode: String { case folders, files }
+    private(set) var root: String?
+    private(set) var path = ""
+    private(set) var items: [SpaceItem] = []
+    /// The mode that `items` belongs to. It changes once the data is ready, so old content never flashes up.
+    private(set) var shownMode = Mode.folders
+    var listKey: String { shownMode.rawValue + path }
+    /// The second and third level of the treemap.
+    private(set) var nested: [String: [SpaceItem]] = [:]
+    private(set) var total: SpaceItem?
+    /// Folder colors, assigned when a folder is opened and kept during live updates.
+    private(set) var hues: [String: Int] = [:]
+    @ObservationIgnored private var huesFor = ""
+    private(set) var progress = SpaceProgress()
+    private(set) var isScanning = false
+    private(set) var isReady = false
+    private(set) var updated: Date?
+    private(set) var error: String?
+    var mode = Mode.folders { didSet { reload() } }
+
+    @ObservationIgnored private var scanner: SpaceScanner?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var reloadToken = 0
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var isVisible = false
+    /// The index is being loaded again. Until then, the page keeps its content.
+    @ObservationIgnored private var isResuming = false
+    @ObservationIgnored private var unloading: Task<Void, Never>?
+
+    func open(_ target: String, rescan: Bool = false) {
+        retire()
+        generation += 1; isResuming = false
+        let g = generation
+        items = []; nested = [:]; total = nil; isReady = false; error = nil; progress = SpaceProgress()
+        guard let s = SpaceScanner(root: target) else {
+            root = nil; error = String(localized: "“\(target)” could not be opened."); isScanning = false; return
+        }
+        scanner = s; root = s.root; path = s.root; isScanning = true
+        observe(s, g)
+        Thread.detachNewThread {
+            let loaded = !rescan && s.load()
+            let ok = loaded || s.scan()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.generation == g else { return }
+                    self.poll?.cancel()
+                    self.isScanning = false; self.isReady = ok; self.progress = s.progress
+                    self.updated = Date(); self.reload()
+                    if !self.isVisible { self.disappeared() }
+                }
+            }
+            if ok, !loaded { Thread.sleep(forTimeInterval: 1.5); s.save() }
+        }
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, self.generation == g, self.isScanning else { return }
+                self.progress = s.progress
+            }
+        }
+    }
+
+    private func observe(_ s: SpaceScanner, _ g: Int) {
+        s.onChange = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self?.generation == g { self?.updated = Date(); self?.reload() } } }
+        }
+    }
+
+    // MARK: Memory
+
+    func appeared() {
+        isVisible = true
+        unloading?.cancel()
+        resume()
+    }
+
+    /// The index of a whole disk takes up much memory, so it is unloaded when the page stays closed.
+    func disappeared() {
+        isVisible = false
+        unloading?.cancel()
+        unloading = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.unload() }
+        }
+    }
+
+    /// Keeps the index if it cannot be saved, since another scan would take much longer.
+    private func unload() {
+        guard let s = scanner, isReady, !isResuming else { return }
+        let g = generation
+        DispatchQueue.global(qos: .utility).async {
+            guard s.save() else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.generation == g, !self.isVisible else { return }
+                    // A change after the save is in the event history and follows when the index is loaded.
+                    s.stopWatching()
+                    self.scanner = nil
+                }
+            }
+        }
+    }
+
+    private func resume() {
+        guard scanner == nil, isReady, let root else { return }
+        guard let s = SpaceScanner(root: root) else { open(root); return }
+        generation += 1
+        let g = generation
+        scanner = s; isResuming = true
+        observe(s, g)
+        Thread.detachNewThread {
+            let ok = s.load()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.generation == g else { return }
+                    self.isResuming = false
+                    guard ok else { self.open(root); return }
+                    self.updated = Date(); self.reload()
+                    if !self.isVisible { self.disappeared() }
+                }
+            }
+        }
+    }
+
+    func stop() { scanner?.cancel() }
+    func close() { retire(); generation += 1; isResuming = false; scanner = nil; root = nil; isScanning = false; isReady = false }
+    /// Blocks, so use it only when the app quits.
+    func save() { if isReady { scanner?.save() } }
+    /// Ends all reading, which would keep a disk from being ejected, and saves the index in the background.
+    private func retire() {
+        poll?.cancel()
+        guard let s = scanner else { return }
+        s.stopWatching(); s.cancel()
+        if isReady { DispatchQueue.global(qos: .utility).async { s.save() } }
+    }
+    func navigate(_ p: String) { guard isReady else { return }; mode = .folders; path = p; reload() }
+
+    var breadcrumbs: [(name: String, path: String)] {
+        guard let root else { return [] }
+        var out = [(rootName, root)]
+        guard path.hasPrefix(root), path != root else { return out }
+        var p = root
+        for c in path.dropFirst(root.count).split(separator: "/") { p += (p == "/" ? "" : "/") + c; out.append((String(c), p)) }
+        return out
+    }
+    var rootName: String {
+        guard let root else { return "" }
+        return AppModel.shared.volumes.first { $0.scanRoot == root }?.name ?? (root as NSString).lastPathComponent
+    }
+
+    private func reload() {
+        guard let s = scanner, isReady, !isResuming else { return }
+        reloadToken += 1
+        let t = reloadToken, p = path, m = mode
+        DispatchQueue.global(qos: .userInitiated).async {
+            // The current folder may have been deleted. Go up to the closest one that still exists.
+            var dir = p
+            while s.summary(dir) == nil, dir.count > s.root.count { dir = (dir as NSString).deletingLastPathComponent }
+            let list = m == .files ? s.largestFiles(under: dir) : s.contents(dir)
+            var sub: [String: [SpaceItem]] = [:]
+            if m == .folders {
+                for i in list.prefix(24) where i.isDirectory {
+                    let second = Array(s.subdirectories(i.path).prefix(20))
+                    sub[i.path] = second
+                    for j in second.prefix(10) { sub[j.path] = Array(s.subdirectories(j.path).prefix(14)) }
+                }
+            }
+            let sum = s.summary(dir), prog = s.progress
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.reloadToken == t else { return }
+                    if self.huesFor != dir { self.hues = [:]; self.huesFor = dir }
+                    if m == .folders {
+                        for i in list where i.isDirectory && i.allocated > 0 && self.hues[i.path] == nil {
+                            guard self.hues.count < Color.categorical.count else { break }
+                            self.hues[i.path] = self.hues.count
+                        }
+                    }
+                    self.shownMode = m
+                    self.path = dir; self.items = list; self.nested = sub; self.total = sum; self.progress = prog
+                }
+            }
+        }
+    }
+
+    func reveal(_ i: SpaceItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: DataVolume.display(i.path))])
+    }
+
+    func trash(_ i: SpaceItem) {
+        let a = NSAlert()
+        a.messageText = String(localized: "Move “\(i.name)” to the Trash?")
+        var info = [Fmt.bytes(i.allocated)]
+        if i.isDirectory { info.append(String(localized: "\(i.files) files")) }
+        a.informativeText = Fmt.list(info) + "\n" + String(localized: "The space becomes available once you empty the Trash.")
+        a.addButton(withTitle: String(localized: "Move to Trash")); a.addButton(withTitle: String(localized: "Cancel"))
+        a.buttons[0].hasDestructiveAction = true
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        NSWorkspace.shared.recycle([URL(fileURLWithPath: DataVolume.display(i.path))]) { @Sendable _, e in
+            guard let e else { return }
+            DispatchQueue.main.async { NSAlert(error: e).runModal() }
+        }
+    }
+}
