@@ -104,7 +104,7 @@ public enum BenchmarkError: LocalizedError {
 }
 
 /// Measures a volume. `run` blocks, so call it on a background thread.
-public final class Benchmark: @unchecked Sendable {
+public final class Benchmark: Sendable {
     /// The same number as in the copy engine, so that the measured cost per file applies to copies.
     static let smallWorkers = CopyEngine.smallWorkers
     static let folderPrefix = ".diskeed-bench-"
@@ -165,8 +165,9 @@ public final class Benchmark: @unchecked Sendable {
             $0.randRead1 = r1; $0.randReadQ = rq
         }
         unlink(file)
-        try smallFiles(dir)
-        try mediumFiles(dir)
+        // Both belong to the stage of small files, which shows the rate of the first.
+        let rate = try smallFiles(dir)
+        try mediumFiles(dir, shownRate: rate)
         if sustainedBytes > 0 { _ = try writeStream(dir + "/sustained.bin", sustainedBytes, .sustained) }
         return result.current
     }
@@ -195,10 +196,17 @@ public final class Benchmark: @unchecked Sendable {
             try writeFully(fd, buf.ptr + (i % 8) * chunk, chunk)
             done += Int64(chunk); i += 1
             let t = now()
-            if t - mark >= 0.5 || (stage != .sustained && t - mark >= 0.1) {
+            if stage == .sustained {
+                // One value per interval, as `CacheCliff` expects. A slow block that spans several intervals counts for each.
+                let intervals = Int((t - mark) / Self.sustainedInterval)
+                guard intervals > 0 else { continue }
                 let rate = Double(done - markBytes) / (t - mark)
-                if stage == .sustained { result.withLock { $0.sustained.append(rate) } }
+                result.withLock { $0.sustained.append(contentsOf: [Double](repeating: rate, count: intervals)) }
                 emit(stage, Double(done) / Double(total), rate)
+                mark += Double(intervals) * Self.sustainedInterval
+                markBytes += Int64(rate * Double(intervals) * Self.sustainedInterval)
+            } else if t - mark >= 0.1 {
+                emit(stage, Double(done) / Double(total), Double(done - markBytes) / (t - mark))
                 mark = t; markBytes = done
             }
         }
@@ -256,7 +264,11 @@ public final class Benchmark: @unchecked Sendable {
             while now() < end, !cancelled.current {
                 let off = off_t(UInt64.random(in: 0..<blocks) * 4096)
                 let r = write ? pwrite(fd, buf.ptr, 4096, off) : pread(fd, buf.ptr, 4096, off)
-                if r != 4096 { failure.withLock { $0 = POSIXFailure("Random access failed") }; break }
+                if r != 4096 {
+                    let code = r < 0 ? errno : EIO
+                    failure.withLock { $0 = POSIXFailure("Random access failed", code: code) }
+                    break
+                }
                 n += 1
             }
             ops.withLock { $0 += n }
@@ -284,30 +296,44 @@ public final class Benchmark: @unchecked Sendable {
     }
 
     /// Files of a few megabytes, such as photos. The sequential result of one large file overrates them.
-    private func mediumFiles(_ dir: String) throws {
+    private func mediumFiles(_ dir: String, shownRate: Double) throws {
         let count = 120, size = 8 << 20, folder = dir + "/medium"
         try makeFolder(folder)
+        let written = Locked(0)
         // Leaves out the final synchronization. Its cost is nearly fixed and would distort such a small amount of data.
         let seconds = try timed(count, size: size) { [self] i, buffer in
             let fd = try openDirect("\(folder)/\(i)", O_CREAT | O_WRONLY | O_EXCL)
             defer { close(fd) }
             try writeFully(fd, buffer.ptr, size)
+            let n = written.withLock { v in
+                v += 1
+                return v
+            }
+            emit(.smallFiles, Self.smallFilesShare + (1 - Self.smallFilesShare) * Double(n) / Double(count) * 0.99, shownRate)
         }
         let rate = Double(count * size) / seconds
         result.withLock { $0.mediumWrite = min(rate, $0.seqWrite) }
-        emit(.smallFiles, 1, rate)
+        emit(.smallFiles, 1, shownRate)
     }
 
-    private func smallFiles(_ dir: String) throws {
+    /// The length of one value of the sustained write, in seconds.
+    static let sustainedInterval = 0.5
+    /// The part of the stage that the small files take. The medium files follow.
+    private static let smallFilesShare = 0.6
+
+    /// Returns the bytes per second of writing.
+    private func smallFiles(_ dir: String) throws -> Double {
         // A server can take 100 ms per file, so fewer files keep the benchmark short.
         let network = volume.kind == .network
         let count = network ? 240 : 1200, size = 16 << 10, written = dir + "/small", cold = dir + "/cold"
         try makeFolder(written)
         emit(.smallFiles, 0, 0)
-        // The steps of the copy engine: write a temporary file, set the times, rename it. On a server, the times come after closing.
+        // The steps of the copy engine: write a temporary file, set the times, and rename it without replacing.
+        // On a server, the times come after closing.
+        let exclusive = volumeSupports(VOL_CAP_INT_RENAME_EXCL, dir) ?? true
         var create = try timed(count, size: size) { i, buffer in
             let temporary = written + "/" + CopyEngine.temporaryName(network: network)
-            let fd = open(temporary, O_CREAT | O_WRONLY | O_EXCL, 0o600)
+            let fd = open(temporary, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0o600)
             guard fd >= 0 else { throw POSIXFailure("The test file could not be created") }
             var isOpen = true
             defer { if isOpen { close(fd) } }
@@ -321,13 +347,16 @@ public final class Benchmark: @unchecked Sendable {
             } else {
                 futimens(fd, &times)
             }
-            guard rename(temporary, "\(written)/\(i)") == 0 else { throw POSIXFailure("The test file could not be renamed") }
+            let final = "\(written)/\(i)"
+            guard (exclusive ? renamex_np(temporary, final, UInt32(RENAME_EXCL)) : rename(temporary, final)) == 0 else {
+                throw POSIXFailure("The test file could not be renamed")
+            }
         }
         let flush = now()
         _ = sync_volume_np(written, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT)
         create += now() - flush
         let rate = Double(count * size) / create
-        emit(.smallFiles, 0.5, rate)
+        emit(.smallFiles, Self.smallFilesShare / 2, rate)
 
         // Those files are still in the system cache, so reading them would not measure the disk. Read an uncached set instead.
         try makeFolder(cold)
@@ -349,6 +378,7 @@ public final class Benchmark: @unchecked Sendable {
             $0.openOverhead = max(1e-6, read / Double(count) - Double(size) / $0.seqRead)
             $0.smallFilesPerSecond = Double(count) / create
         }
-        emit(.smallFiles, 1, rate)
+        emit(.smallFiles, Self.smallFilesShare, rate)
+        return rate
     }
 }
