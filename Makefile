@@ -83,8 +83,10 @@ fresh: quit build ## Start like the first time: erase settings, history, caches 
 	@rm -rf "$(HOME)/Library/Application Support/Diskeed"
 	$(call LAUNCH,$(DEBUG_APP),$(RELEASE_APP))
 
+# Through xcodebuild, since swift test of Xcode 26 does not compile the string catalog that the tests read.
 test: ## Run the unit tests of DiskeedKit
-	swift test --package-path $(KIT) --quiet
+	cd $(KIT) && xcodebuild test -scheme DiskeedKit -destination 'platform=macOS,arch=arm64' \
+		-derivedDataPath $(CURDIR)/build/kit -quiet
 
 check: lint test build strings-check ## Check the format, tests, build and translations. Required for every change
 
