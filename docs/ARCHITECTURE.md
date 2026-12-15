@@ -115,7 +115,7 @@ The tests bypass the system cache, include the final flush in sequential write t
 
 The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy. A program that runs as the user can write the pasteboard and thereby request a copy, as it could copy files by itself. The request is not a privilege boundary.
 
-The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu.
+The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu. Finder shows the menu only below the folders that the extension registers, and the root folder does not include other volumes. The extension therefore registers the root folder and every mounted volume, and again whenever a volume is mounted or ejected. Finder draws the icon of the app on each registered volume in its sidebar, except on the startup disk. The app therefore names the symbol `externaldrive` as `CFBundleSymbolName`, which Finder draws instead, so that disks keep the look of a disk.
 
 ## Updates
 

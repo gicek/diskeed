@@ -68,6 +68,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconFile: AppIcon
+        # Finder draws the icon of the app on every volume that the extension registers, in its sidebar. With a symbol
+        # named here it draws the symbol instead, so that disks keep the look of a disk.
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleSymbolName: externaldrive
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "© 2026 gicek"

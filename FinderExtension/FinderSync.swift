@@ -11,7 +11,30 @@ final class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
-        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
+        watchFolders()
+        // A disk that is connected later needs its own entry as well.
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
+        }
+    }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
+    /// Finder asks the extension only about folders below these. The root alone does not cover other volumes: Finder
+    /// matches them by volume, so every mounted volume is listed by its mount point.
+    ///
+    /// Finder also draws the icon of the app on each of them in its sidebar, except on the startup disk. The app
+    /// therefore names a disk symbol as its icon for this purpose (`CFBundleSymbolName` in `project.yml`).
+    private func watchFolders(without ejected: URL? = nil) {
+        let volumes = Self.mounts(writable: false).filter { $0.standardizedFileURL.path != ejected?.standardizedFileURL.path }
+        FIFinderSyncController.default().directoryURLs = Set([URL(fileURLWithPath: "/")] + volumes)
+    }
+
+    /// The system can still list a volume while its ejection is announced, so that one is left out by name.
+    @objc private func volumesChanged(_ note: Notification) {
+        let ejected = note.name == NSWorkspace.didUnmountNotification ? note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL : nil
+        watchFolders(without: ejected)
     }
 
     /// Adds a single entry to the menu of Finder. All commands are in its submenu.
@@ -103,8 +126,12 @@ final class FinderSync: FIFinderSync {
         NSWorkspace.shared.open(u)
     }
 
-    /// Writable volumes in /Volumes. Uses cached mount information, so a disconnected network volume does not block the menu.
-    static func volumes() -> [URL] {
+    /// Writable volumes in /Volumes, which can be the destination of a copy.
+    static func volumes() -> [URL] { mounts(writable: true) }
+
+    /// Volumes in /Volumes that Finder shows. Uses cached mount information, so a disconnected network volume does not
+    /// block the menu.
+    private static func mounts(writable: Bool) -> [URL] {
         let n = getfsstat(nil, 0, MNT_NOWAIT)
         guard n > 0 else { return [] }
         let empty = statfs()
@@ -112,7 +139,7 @@ final class FinderSync: FIFinderSync {
         let got = getfsstat(&fs, Int32(fs.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
         return fs.prefix(Int(max(0, got))).compactMap { f in
             var f = f
-            guard f.f_flags & UInt32(MNT_RDONLY | MNT_DONTBROWSE) == 0 else { return nil }
+            guard f.f_flags & UInt32(MNT_DONTBROWSE | (writable ? MNT_RDONLY : 0)) == 0 else { return nil }
             let p = withUnsafePointer(to: &f.f_mntonname) {
                 $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
             }
