@@ -33,7 +33,8 @@ define LAUNCH
 	open $(1)
 endef
 
-.PHONY: help project open build run release run-release quit fresh test check lint format strings strings-check icon clean
+.PHONY: help project open build run release run-release dist publish bump quit fresh test check lint format strings \
+	strings-check icon dmg-art clean
 
 help: ## Show this help
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -56,10 +57,19 @@ run: quit build ## Build and start the debug app (not optimized, so speeds are t
 	$(call LAUNCH,$(DEBUG_APP),$(RELEASE_APP))
 
 release: test ## Build the signed app and zip to build/release (not notarized)
-	scripts/release.sh
+	scripts/release.sh release
 
 run-release: quit release ## Build and start the release app, for daily use
 	$(call LAUNCH,$(RELEASE_APP),$(DEBUG_APP))
+
+bump: ## Raise the build number, set VERSION=x.y.z if given, and create the release notes templates
+	scripts/bump_version.sh $(VERSION)
+
+dist: test ## Release, then the notarized DMG and zip and the signed appcast to build/dist
+	scripts/release.sh dist
+
+publish: ## Upload build/dist as the GitHub release, which offers it to every installed copy
+	scripts/publish.sh
 
 quit: ## Quit Diskeed. The app asks first if a transfer or benchmark is running
 	@if pgrep -xq Diskeed; then \
@@ -92,6 +102,9 @@ strings-check: ## Check that the string catalogs are complete (after a build)
 
 icon: ## Build the app icon from design/logo
 	swift scripts/make_icon.swift design/logo/diskeed-logo-1024-background.png Diskeed/Resources/AppIcon.icns
+
+dmg-art: ## Draw the background and the volume icon of the DMG to design/dmg
+	swift scripts/make_dmg_art.swift Diskeed/Resources/AppIcon.icns design/dmg
 
 clean: ## Remove all build output and unregister its apps
 	@for app in $(DEBUG_APP) $(RELEASE_APP); do pluginkit -r $(CURDIR)/$$app/$(APPEX) 2>/dev/null || true; done

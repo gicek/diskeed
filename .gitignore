@@ -13,6 +13,7 @@ DerivedData/
 xcuserdata/
 .build/
 .swiftpm/
+__pycache__/
 
 # Local signing settings (template: Config/Diskeed.local.xcconfig.example)
 Config/*.local.xcconfig

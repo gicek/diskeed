@@ -39,7 +39,9 @@ func fail(_ message: String) -> Never {
 
 /// Catalogs hold the translations, and the local signing settings are not part of the repository.
 func isCode(_ url: URL) -> Bool {
-    !["xcstrings", "icns"].contains(url.pathExtension) && !url.lastPathComponent.hasSuffix(".local.xcconfig")
+    // Release notes are translated: docs/release-notes/<version>/<language>.md.
+    let isTranslatedNote = url.path.contains("/docs/release-notes/") && url.lastPathComponent != "en.md"
+    return !["xcstrings", "icns"].contains(url.pathExtension) && !url.lastPathComponent.hasSuffix(".local.xcconfig") && !isTranslatedNote
 }
 
 func files(in path: String) -> [URL] {
