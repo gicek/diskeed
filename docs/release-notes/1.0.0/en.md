@@ -11,5 +11,5 @@
 - **Benchmark**: sequential, random 4K, small-file and sustained-write speed.
 - **Ports**: protocols, cable capability, power and connected devices.
 - **Menu bar**: transfer progress or disk throughput.
-- **Updates**: Diskeed asks before it checks for new versions. Turn the check off in **Settings > Updates**.
+- **Updates**: Diskeed asks before it checks for new versions. Turn the check off in **Settings > About**.
 - In English, Simplified Chinese and Traditional Chinese, following the macOS language.

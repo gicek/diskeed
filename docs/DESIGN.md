@@ -82,6 +82,10 @@ The item can show transfers (on by default) and system throughput (off by defaul
 
 With the item on, closing the main window keeps Diskeed running.
 
+## Settings
+
+The window lists its panes on the left: General, Transfer, Finder Menu and About, which shows the version and holds the updates. It keeps one size, whatever the pane holds, and every setting explains itself in a line below its name.
+
 ## Shortcuts
 
 | Shortcut | Action |

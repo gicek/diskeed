@@ -661,18 +661,6 @@
     },
     "%lld system files left out" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "省略 %lld 个系统文件"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "略過 %lld 個系統檔案"
-          }
-        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -689,6 +677,18 @@
                 }
               }
             }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "省略 %lld 个系统文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過 %lld 個系統檔案"
           }
         }
       }
@@ -819,6 +819,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "傳輸期間顯示傳輸進度，結束後恢復顯示系統讀寫。"
+          }
+        }
+      }
+    },
+    "About" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關於"
           }
         }
       }
@@ -1493,6 +1509,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動檢查更新項目"
+          }
+        }
+      }
+    },
+    "Check now" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即檢查"
           }
         }
       }
@@ -2673,6 +2705,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完全取用磁碟"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般"
           }
         }
       }
@@ -5694,18 +5742,24 @@
         }
       }
     },
-    "Version" : {
+    "Version %@ (%@)" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$@ (%2$@)"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本"
+            "value" : "版本 %1$@ (%2$@)"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本"
+            "value" : "版本 %1$@ (%2$@)"
           }
         }
       }

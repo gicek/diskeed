@@ -44,8 +44,10 @@ struct DiskeedApp: App {
 /// Provides the action that opens the main window. Menus always exist, unlike windows and the menu bar item.
 private struct MainWindowAccess: Commands {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     var body: some Commands {
         let _ = AppModel.shared.openMain = { openWindow(id: "main") }
+        let _ = AppModel.shared.openSettings = { openSettings() }
         CommandGroup(after: .windowArrangement) { Button("Main Window") { openWindow(id: "main") }.keyboardShortcut("0") }
     }
 }

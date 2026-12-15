@@ -134,6 +134,8 @@ final class AppModel {
     private func activate(_ section: AppSection) { page = .section(section); openMain?(); NSApp.activate() }
     /// Opens the main window, even when only the menu bar item is left. Set by the scene.
     @ObservationIgnored var openMain: (() -> Void)?
+    /// Opens the Settings window. Set by the scene.
+    @ObservationIgnored var openSettings: (() -> Void)?
 
     func showSpace(_ path: String) {
         let p = DataVolume.scanRoot(path)

@@ -11,6 +11,7 @@ import SwiftUI
 /// | `-debugWidth <points>` | Width of the main window |
 /// | `-debugPage <page>` | Opens a page, such as `ports` or `volume:/` |
 /// | `-debugPanels YES` | Shows the menu bar panel and the settings as windows |
+/// | `-debugSettings <pane>` | Opens the Settings window with a pane, such as `about` |
 /// | `-debugSpace <folder>` | Scans a folder, with `-debugFiles YES` for the largest files |
 /// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |
 /// | `-debugBench YES` | Benchmarks the first external disk |
@@ -34,6 +35,11 @@ enum DebugLaunch {
         if arguments.bool(forKey: "debugPanels") {
             show(MenuBarPanel().environment(model), at: 200)
             show(SettingsView(), at: 600)
+        }
+        // The real Settings window, since its title bar differs from that of a plain window.
+        if let pane = arguments.string(forKey: "debugSettings") {
+            SettingsView.initialPane = SettingsPane(rawValue: pane) ?? .general
+            model.openSettings?()
         }
         if let folder = arguments.string(forKey: "debugSpace") {
             model.page = .section(.space)
