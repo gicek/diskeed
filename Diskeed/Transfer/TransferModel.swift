@@ -13,10 +13,38 @@ final class TransferModel {
     private(set) var isVerified = false
     private(set) var plan: CopyPlan?
     private(set) var isPlanning = false
-    private(set) var status: TransferStatus?
+    /// Always current. Views hear of progress only while a window is on screen, and of a start, an end and a pause at
+    /// once. `Screen` has the reason. The menu bar item follows `beat` instead.
+    private(set) var status: TransferStatus? {
+        get { access(keyPath: \.status); return measuredStatus }
+        set {
+            if Screen.isOn || newValue?.phase != measuredStatus?.phase || newValue?.paused != measuredStatus?.paused {
+                withMutation(keyPath: \.status) { measuredStatus = newValue }
+            } else {
+                measuredStatus = newValue; isStale = true
+            }
+            beat &+= 1
+        }
+    }
+    @ObservationIgnored private var measuredStatus: TransferStatus?
+    /// Changes with every new status.
+    private(set) var beat = 0
+    /// The views have not heard of the latest progress.
+    @ObservationIgnored private var isStale = false
     private(set) var findings: [Finding] = []
     private(set) var estimate: TransferEstimate?
-    private(set) var expectedNow = 0.0
+    /// Passed on like the progress in `status`.
+    private(set) var expectedNow: Double {
+        get { access(keyPath: \.expectedNow); return measuredExpectedNow }
+        set {
+            if Screen.isOn {
+                withMutation(keyPath: \.expectedNow) { measuredExpectedNow = newValue }
+            } else {
+                measuredExpectedNow = newValue; isStale = true
+            }
+        }
+    }
+    @ObservationIgnored private var measuredExpectedNow = 0.0
 
     /// Copies requested from Finder that have not started yet.
     private(set) var queue: [CopyRequest] = []
@@ -156,13 +184,21 @@ final class TransferModel {
         }
     }
 
+    /// Tells the views about the progress that was made without a window.
+    func cameOnScreen() {
+        guard isStale else { return }
+        isStale = false
+        withMutation(keyPath: \.status) {}
+        withMutation(keyPath: \.expectedNow) {}
+    }
+
     private func update(_ s: TransferStatus) {
         status = s
         guard let plan, let estimate else { return }
         let m = AppModel.shared
         let c = Diagnosis.Context(
-            plan: plan, estimate: estimate, status: s, sourceDisk: m.rate(plan.sourceVolume),
-            targetDisk: m.rate(plan.targetVolume), throttled: ProcessInfo.processInfo.isThrottled)
+            plan: plan, estimate: estimate, status: s, sourceDisk: m.measuredRate(plan.sourceVolume),
+            targetDisk: m.measuredRate(plan.targetVolume), throttled: ProcessInfo.processInfo.isThrottled)
         let f = Diagnosis.transfer(c)
         if f != findings { findings = f }
         expectedNow = Diagnosis.expectedNow(c)

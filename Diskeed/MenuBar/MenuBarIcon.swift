@@ -90,15 +90,15 @@ struct MenuBarLabel: View {
     }
     private var content: MenuBarContent {
         if showTransfer {
+            // The progress itself is passed on to windows only, see `Screen`.
+            _ = (model.transfer.beat, model.finder.beat)
             if let s = model.transfer.status, s.isActive {
                 return .transfer(fraction: model.transfer.fraction, rate: s.rate, paused: s.paused)
             }
             if let r = model.finder.current { return .transfer(fraction: r.fraction, rate: r.copy.rate, paused: false) }
         }
         guard showDisk else { return .icon }
-        // The average of the last three seconds keeps the numbers from jumping.
-        let near = model.totalHistory.suffix(3), n = Double(max(1, near.count))
-        return .disk(read: near.reduce(0) { $0 + $1.read } / n, write: near.reduce(0) { $0 + $1.write } / n)
+        return .disk(read: model.menuBarRate.read, write: model.menuBarRate.write)
     }
     private func text(_ c: MenuBarContent) -> String {
         switch c {

@@ -7,7 +7,20 @@ final class BenchModel {
     var volumeID: String?
     var sizeGB = 1
     var sustainedGB = 0
-    private(set) var progress: BenchmarkProgress?
+    /// Always current. Views hear of it only while a window is on screen. `Screen` has the reason.
+    private(set) var progress: BenchmarkProgress? {
+        get { access(keyPath: \.progress); return measuredProgress }
+        set {
+            if Screen.isOn {
+                withMutation(keyPath: \.progress) { measuredProgress = newValue }
+            } else {
+                measuredProgress = newValue; isStale = true
+            }
+        }
+    }
+    @ObservationIgnored private var measuredProgress: BenchmarkProgress?
+    /// The views have not heard of the latest progress.
+    @ObservationIgnored private var isStale = false
     private(set) var error: String?
     private(set) var isRunning = false
     @ObservationIgnored private var job: Benchmark?
@@ -39,4 +52,11 @@ final class BenchModel {
         }
     }
     func cancel() { job?.cancel() }
+
+    /// Tells the views about the progress that was made without a window.
+    func cameOnScreen() {
+        guard isStale else { return }
+        isStale = false
+        withMutation(keyPath: \.progress) {}
+    }
 }

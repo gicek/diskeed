@@ -20,7 +20,25 @@ struct FinderRecord: Identifiable, Codable {
 @MainActor @Observable
 final class FinderModel {
     private static let file = "finder-copies.json"
-    private(set) var active: [FinderRecord] = []
+    /// Always current. Views hear of progress only while a window is on screen, and at once of a copy that begins,
+    /// ends or is done preparing. `Screen` has the reason. The menu bar item follows `beat` instead.
+    private(set) var active: [FinderRecord] {
+        get { access(keyPath: \.active); return measured }
+        set {
+            let stage = { (list: [FinderRecord]) in list.map { [$0.id.uuidString, $0.copy.isPreparing ? "preparing" : ""] } }
+            if Screen.isOn || stage(newValue) != stage(measured) {
+                withMutation(keyPath: \.active) { measured = newValue }
+            } else {
+                measured = newValue; isStale = true
+            }
+            beat &+= 1
+        }
+    }
+    @ObservationIgnored private var measured: [FinderRecord] = []
+    /// Changes with every update of the running copies.
+    private(set) var beat = 0
+    /// The views have not heard of the latest progress.
+    @ObservationIgnored private var isStale = false
     private(set) var history: [FinderRecord] = AppFiles.load([FinderRecord].self, FinderModel.file) ?? []
     /// The entry that shows its details. Points to the latest copy when one finishes.
     var opened: UUID?
@@ -36,6 +54,13 @@ final class FinderModel {
             watcher.onFinish = { [weak self] c in MainActor.assumeIsolated { self?.finished(c) } }
         }
         watcher.watch(volumes)
+    }
+
+    /// Tells the views about the progress that was made without a window.
+    func cameOnScreen() {
+        guard isStale else { return }
+        isStale = false
+        withMutation(keyPath: \.active) {}
     }
 
     private func update() { active = watcher.copies.filter(\.isActive).map(analyze) }

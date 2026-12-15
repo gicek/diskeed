@@ -101,7 +101,9 @@ FSEvents keeps the result current. A saved scan contains the last event ID, so r
 | Power | `IOPortFeaturePowerSource` |
 | Network connection of SMB volumes | `smbutil` for the address of the server and the SMB version, the routing table for the interface, CoreWLAN and the interface data for its speed |
 
-Volumes and ports are read on their own queue, because a server that answers slowly delays the list of volumes by seconds. Live rates continue meanwhile. Network volumes have no UUID, so saved benchmarks identify them by server and share.
+Volumes and ports are read on their own queue, because a server that answers slowly delays the list of volumes by seconds. Live rates continue meanwhile.
+
+A window that is closed, minimized or covered still draws itself again for every value that changes, and without the graphics hardware. `Screen` therefore tells whether a window is on screen, which the menu bar item does not count as. Without one, the models keep their values current but do not pass live rates and progress on to the views, which catch up when a window appears. The start and the end of a copy are always passed on, and the menu bar item has its own values. `SamplingPolicy` then reads processes every five seconds instead of every second, and volumes and ports every 30 seconds instead of every three, unless a copy, scan or benchmark runs. Disk throughput is still read every second, so the charts are complete when a window opens.
 
 `NetworkInspector` finds the interface by connecting a UDP socket to the address, which looks up the route and sends nothing. `NetworkLink` is separate from `VolumeInfo`, because the speed of Wi-Fi changes all the time and would otherwise change the identity of saved benchmarks. The name of the Wi-Fi network is not read, since it needs access to the location.
 

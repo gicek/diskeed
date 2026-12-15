@@ -19,6 +19,8 @@ final class AppModel {
     private(set) var history: [String: [RatePoint]] = [:]
     private(set) var totalHistory: [RatePoint] = []
     private(set) var processes: [ProcessRate] = []
+    /// The throughput of all disks for the menu bar, which is on screen when no window is.
+    private(set) var menuBarRate = DiskRate()
     var benchmarks = BenchmarkHistory()
 
     let transfer = TransferModel()
@@ -38,6 +40,21 @@ final class AppModel {
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var steady = SteadyProcesses()
 
+    /// What the sampler measured last. The properties above pass it on to the views.
+    private struct Live {
+        var rates: [String: DiskRate] = [:]
+        var history: [String: [RatePoint]] = [:]
+        var totalHistory: [RatePoint] = []
+        var processes: [ProcessRate] = []
+    }
+    @ObservationIgnored private var live = Live()
+    /// The tick whose values the views have.
+    @ObservationIgnored private var publishedTick = 0
+    /// The tick of the last read of volumes and ports.
+    @ObservationIgnored private var hardwareTick = 0
+    /// Seconds between two reads of the processes, and those since the last one. Shared with the sampling queue.
+    @ObservationIgnored private let processPace = Locked((every: 1, waited: 0))
+
     private init() {
         for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { _ in
@@ -55,37 +72,80 @@ final class AppModel {
                 MainActor.assumeIsolated { AppModel.shared.release(p) }
             }
         }
+        for n in [NSWindow.didChangeOcclusionStateNotification, NSApplication.didChangeOcclusionStateNotification] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { AppModel.shared.lookAtWindows() }
+            }
+        }
         refreshHardware()
         // Only used on the sampling queue.
         nonisolated(unsafe) let sampler = ActivitySampler()
+        let pace = processPace
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: 1, leeway: .milliseconds(100))
         // Runs on the sampling queue. Without @Sendable it counts as a main-actor closure and crashes.
         t.setEventHandler { @Sendable [weak self] in
-            let disks = sampler.disks(), procs = sampler.processes()
+            let isDue = pace.withLock { p in
+                p.waited += 1
+                guard p.waited >= p.every else { return false }
+                p.waited = 0
+                return true
+            }
+            let disks = sampler.disks(), procs = isDue ? sampler.processes() : nil
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(disks, procs) } }
         }
         t.resume()
         timer = t
     }
 
-    private func received(_ disks: [String: DiskRate], _ procs: [ProcessRate]) {
+    /// - Parameter procs: Nil in a second in which the processes were not read.
+    private func received(_ disks: [String: DiskRate], _ procs: [ProcessRate]?) {
         tick += 1
-        rates = disks
-        let list = steady.update(procs, at: ProcessInfo.processInfo.systemUptime)
-        if list != processes { processes = list }
+        live.rates = disks
+        if let procs { live.processes = steady.update(procs, at: ProcessInfo.processInfo.systemUptime) }
         for (k, r) in disks {
-            var h = history[k] ?? []
+            // Taken out first, so that the list is changed in place and not copied.
+            var h = live.history.removeValue(forKey: k) ?? []
             h.append(RatePoint(id: tick, read: r.read, write: r.write))
             if h.count > 60 { h.removeFirst(h.count - 60) }
-            history[k] = h
+            live.history[k] = h
         }
-        let t = totalRate
-        totalHistory.append(RatePoint(id: tick, read: t.read, write: t.write))
-        if totalHistory.count > 60 { totalHistory.removeFirst(totalHistory.count - 60) }
-        if tick % 3 == 0 { refreshHardware() }
+        let t = total(disks)
+        live.totalHistory.append(RatePoint(id: tick, read: t.read, write: t.write))
+        if live.totalHistory.count > 60 { live.totalHistory.removeFirst(live.totalHistory.count - 60) }
+        // The average of the last three seconds keeps the numbers from jumping.
+        let near = live.totalHistory.suffix(3), n = Double(max(1, near.count))
+        let recent = DiskRate(read: near.reduce(0) { $0 + $1.read } / n, write: near.reduce(0) { $0 + $1.write } / n)
+        if recent != menuBarRate { menuBarRate = recent }
+        lookAtWindows()
+        if Screen.isOn { publish() }
+        if tick - hardwareTick >= SamplingPolicy.hardwareInterval(onScreen: Screen.isOn, busy: isBusy) { refreshHardware() }
         // Gives way within a second, and takes its time to begin.
         if isBusy { breakdown.yield() } else if tick >= 10, tick % 5 == 0 { breakdown.consider(volumes) }
+    }
+
+    /// Hands the measured values to the views, which happens only while a window is on screen. `Screen` has the reason.
+    private func publish() {
+        guard publishedTick != tick else { return }
+        publishedTick = tick
+        if rates != live.rates { rates = live.rates }
+        if processes != live.processes { processes = live.processes }
+        history = live.history
+        totalHistory = live.totalHistory
+    }
+
+    /// Finds out whether a window is on screen. The item in the menu bar always is, and it has its own value.
+    private func lookAtWindows() {
+        let visible = NSApplication.shared.windows.contains {
+            $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar")
+        }
+        guard visible != Screen.isOn else { return }
+        Screen.isOn = visible
+        processPace.withLock { $0.every = SamplingPolicy.processInterval(onScreen: visible) }
+        guard visible else { return }
+        publish()
+        transfer.cameOnScreen(); finder.cameOnScreen(); space.cameOnScreen(); bench.cameOnScreen()
+        if tick - hardwareTick >= SamplingPolicy.hardwareInterval(onScreen: true, busy: isBusy) { refreshHardware() }
     }
 
     /// Something measures or moves data, so background work has to wait and a benchmark would be wrong.
@@ -95,12 +155,19 @@ final class AppModel {
     func refreshHardware() {
         guard !isRefreshing else { needsRefresh = true; return }
         isRefreshing = true
+        hardwareTick = tick
         hardwareQueue.async {
-            let v = VolumeInspector.all(), p = PortInspector.ports(), n = self.network.links(v)
+            let devices = PortInspector.usbDevices()
+            let v = VolumeInspector.all(usbDevices: devices), p = PortInspector.ports(usbDevices: devices), n = self.network.links(v)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.isRefreshing = false
-                    if self.volumes != v { self.volumes = v; FileIcons.reset() }
+                    if self.volumes != v {
+                        // The available space changes all the time, and the icons do not depend on it.
+                        let disks = { (list: [VolumeInfo]) in list.map { [$0.path, $0.name, $0.uuid ?? "", $0.bsdName ?? ""] } }
+                        if disks(self.volumes) != disks(v) { FileIcons.reset() }
+                        self.volumes = v
+                    }
                     self.finder.watch(v)
                     // Return to the overview when the disk on screen is ejected.
                     if case .volume(let id) = self.page, !v.contains(where: { $0.id == id }) { self.page = .section(.overview) }
@@ -114,7 +181,8 @@ final class AppModel {
     }
 
     /// Physical disks only: reads and writes of a disk image end up on a physical disk anyway.
-    var totalRate: DiskRate {
+    var totalRate: DiskRate { total(rates) }
+    private func total(_ rates: [String: DiskRate]) -> DiskRate {
         let images = Set(volumes.filter { $0.kind == .diskImage }.compactMap(\.wholeDisk))
         return rates.filter { !images.contains($0.key) }.values.reduce(into: DiskRate()) {
             $0.read += $1.read; $0.write += $1.write
@@ -194,6 +262,8 @@ final class AppModel {
     }
 
     func rate(_ v: VolumeInfo?) -> DiskRate? { v?.wholeDisk.flatMap { rates[$0] } }
+    /// For a diagnosis, which also runs without a window. Views use `rate`.
+    func measuredRate(_ v: VolumeInfo?) -> DiskRate? { v?.wholeDisk.flatMap { live.rates[$0] } }
     func port(_ v: VolumeInfo) -> PortInfo? { ports.first { $0.key == v.portKey } }
 }
 

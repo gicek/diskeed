@@ -18,7 +18,20 @@ final class SpaceModel {
     /// Folder colors, assigned when a folder is opened and kept during live updates.
     private(set) var hues: [String: Int] = [:]
     @ObservationIgnored private var huesFor = ""
-    private(set) var progress = SpaceProgress()
+    /// Always current. Views hear of it only while a window is on screen. `Screen` has the reason.
+    private(set) var progress: SpaceProgress {
+        get { access(keyPath: \.progress); return measuredProgress }
+        set {
+            if Screen.isOn {
+                withMutation(keyPath: \.progress) { measuredProgress = newValue }
+            } else {
+                measuredProgress = newValue; isStale = true
+            }
+        }
+    }
+    @ObservationIgnored private var measuredProgress = SpaceProgress()
+    /// The views have not heard of the latest progress.
+    @ObservationIgnored private var isStale = false
     private(set) var isScanning = false
     private(set) var isReady = false
     private(set) var updated: Date?
@@ -65,6 +78,13 @@ final class SpaceModel {
                 self.progress = s.progress
             }
         }
+    }
+
+    /// Tells the views about the progress that was made without a window.
+    func cameOnScreen() {
+        guard isStale else { return }
+        isStale = false
+        withMutation(keyPath: \.progress) {}
     }
 
     private func observe(_ s: SpaceScanner, _ g: Int) {
