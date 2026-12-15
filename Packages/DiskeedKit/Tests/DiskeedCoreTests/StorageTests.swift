@@ -5,6 +5,38 @@ import XCTest
 final class StorageTests: DiskTestCase {
     private func kinds(_ values: [FolderSummary.Kind: Int64]) -> [Int64] { FolderSummary.Kind.allCases.map { values[$0] ?? 0 } }
 
+    func testCountsAgainAfterNotableChange() {
+        func should(
+            used: Int64 = 100_000_000_000, total: Int64 = 1_000_000_000_000, last: BreakdownPolicy.Count?, tried: TimeInterval? = nil,
+            canReadAll: Bool = true, lowPower: Bool = false
+        ) -> Bool {
+            BreakdownPolicy.shouldCount(
+                used: used, total: total, last: last, sinceLastTry: tried, canReadAll: canReadAll, lowPower: lowPower)
+        }
+        let recent = BreakdownPolicy.Count(used: 100_000_000_000, age: 60, complete: true)
+        XCTAssertTrue(should(last: nil))
+        XCTAssertFalse(should(last: recent))
+        XCTAssertFalse(should(last: nil, lowPower: true))
+        XCTAssertFalse(should(last: nil, tried: 60), "an attempt is not repeated right away")
+        XCTAssertTrue(should(last: nil, tried: BreakdownPolicy.retryInterval))
+        // 1% of 1 TB is 10 GB, which is more than the fixed 5 GB.
+        XCTAssertFalse(should(used: 109_000_000_000, last: recent))
+        XCTAssertTrue(should(used: 110_000_000_000, last: recent))
+        XCTAssertTrue(should(used: 90_000_000_000, last: recent))
+        XCTAssertTrue(should(used: 106_000_000_000, total: 64_000_000_000, last: recent), "5 GB on a small disk")
+        XCTAssertTrue(should(last: .init(used: 100_000_000_000, age: BreakdownPolicy.maximumAge, complete: true)))
+        let partial = BreakdownPolicy.Count(used: 100_000_000_000, age: 60, complete: false)
+        XCTAssertTrue(should(last: partial), "access was granted since")
+        XCTAssertFalse(should(last: partial, canReadAll: false))
+    }
+
+    func testPathsOfAVolume() {
+        XCTAssertTrue(DataVolume.isInside("/Volumes/Disk", mountPoint: "/Volumes/Disk"))
+        XCTAssertTrue(DataVolume.isInside("/Volumes/Disk/Photos", mountPoint: "/Volumes/Disk"))
+        XCTAssertFalse(DataVolume.isInside("/Volumes/Disk 2/Photos", mountPoint: "/Volumes/Disk"))
+        XCTAssertFalse(DataVolume.isInside("/Users", mountPoint: "/"), "the startup volume is never ejected")
+    }
+
     func testSharesAddUpToUsedSpace() {
         let counted = kinds([.image: 300, .video: 500])
         for (startup, rest) in [(true, FolderSummary.Kind.system), (false, .other)] {

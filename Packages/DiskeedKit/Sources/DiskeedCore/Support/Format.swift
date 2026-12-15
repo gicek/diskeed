@@ -6,6 +6,12 @@ func localized(_ text: String.LocalizationValue) -> String { String(localized: t
 public enum Fmt {
     /// Decimal units, as in Finder.
     public static func bytes(_ value: Int64) -> String {
+        let parts = bytesParts(value)
+        return parts.value + " " + parts.unit
+    }
+
+    /// The number and the unit, for a display that sets them in different sizes.
+    public static func bytesParts(_ value: Int64) -> (value: String, unit: String) {
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]
         var amount = Double(abs(value)), unit = 0
         while amount >= 999.5, unit < units.count - 1 {
@@ -14,7 +20,18 @@ public enum Fmt {
         }
         let format = amount < 10 ? "%.2f" : amount < 100 ? "%.1f" : "%.0f"
         let number = unit == 0 ? String(Int(amount)) : String(format: format, amount)
-        return (value < 0 ? "-" : "") + number + " " + units[unit]
+        return ((value < 0 ? "-" : "") + number, units[unit])
+    }
+
+    /// The allocation unit of a file system. These are powers of two, so 4096 is 4 KB here.
+    public static func blockSize(_ bytes: Int) -> String {
+        let units = ["B", "KB", "MB"]
+        var amount = max(0, bytes), unit = 0
+        while amount >= 1024, amount % 1024 == 0, unit < units.count - 1 {
+            amount /= 1024
+            unit += 1
+        }
+        return count(amount) + " " + units[unit]
     }
 
     public static func rate(_ bytesPerSecond: Double) -> String {
@@ -28,6 +45,13 @@ public enum Fmt {
         if v < 999_500 { return (String(format: "%.0f", v / 1e3), "KB/s") }
         if v < 999.5e6 { return (String(format: v < 99.95e6 ? "%.1f" : "%.0f", v / 1e6), "MB/s") }
         return (String(format: "%.2f", v / 1e9), "GB/s")
+    }
+
+    /// A rate that never goes below MB/s, for places where a changing unit would catch the eye.
+    public static func steadyRate(_ bytesPerSecond: Double) -> String {
+        let mega = max(0, bytesPerSecond.isFinite ? bytesPerSecond : 0) / 1e6
+        if mega >= 999.5 { return String(format: "%.1f GB/s", mega / 1000) }
+        return mega < 0.05 ? "0 MB/s" : String(format: mega < 9.95 ? "%.1f MB/s" : "%.0f MB/s", mega)
     }
 
     public static func bits(_ bitsPerSecond: Double) -> String {

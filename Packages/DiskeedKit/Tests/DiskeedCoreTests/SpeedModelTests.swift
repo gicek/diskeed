@@ -21,6 +21,12 @@ final class SpeedModelTests: XCTestCase {
 
     func testFormatting() {
         XCTAssertEqual(Fmt.bytes(0), "0 B"); XCTAssertEqual(Fmt.bytes(999_999), "1.00 MB")
+        XCTAssertEqual(Fmt.bytesParts(-1_500_000).value, "-1.50"); XCTAssertEqual(Fmt.bytesParts(-1_500_000).unit, "MB")
+        XCTAssertEqual(Fmt.blockSize(4096), "4 KB"); XCTAssertEqual(Fmt.blockSize(1 << 20), "1 MB")
+        XCTAssertEqual(Fmt.blockSize(512), "512 B"); XCTAssertEqual(Fmt.blockSize(0), "0 B")
+        XCTAssertEqual(Fmt.steadyRate(0), "0 MB/s"); XCTAssertEqual(Fmt.steadyRate(400_000), "0.4 MB/s")
+        XCTAssertEqual(Fmt.steadyRate(123e6), "123 MB/s"); XCTAssertEqual(Fmt.steadyRate(2.5e9), "2.5 GB/s")
+        XCTAssertEqual(Fmt.steadyRate(.nan), "0 MB/s")
         XCTAssertEqual(Fmt.rate(1.5e9), "1.50 GB/s"); XCTAssertEqual(Fmt.rate(.nan), "0 KB/s")
     }
 
