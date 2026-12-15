@@ -25,6 +25,7 @@ Enter your team in the copy, which Git ignores. Without it, builds are signed ad
 | `make format` | Format the code |
 | `make strings` | Build, then update the string catalogs |
 | `make release` | Build the signed app and zip |
+| `make dist` | Build the notarized DMG, the zip and the appcast |
 | `make fresh` | Erase settings, history and permissions, then start the debug app |
 | `make clean` | Remove all build output |
 
@@ -83,7 +84,22 @@ It has the permissions of the terminal, not those of the app.
 
 ## Releasing
 
-1. Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`.
-2. Run `make release`.
+A release is a notarized DMG to install from, a zip that Sparkle updates from, and `appcast.xml`, which announces the version to installed copies. All three are files of a GitHub release.
 
-The result in `build/release` is the app, a zip, `BUILD_INFO` and `SHA256SUMS`. The script checks the signature, the hardened runtime and the timestamp. It does not notarize the app, so Gatekeeper blocks downloaded copies.
+Once:
+
+- Name the notarytool keychain profile as `NOTARY_PROFILE` in `Config/Diskeed.local.xcconfig` or in the environment. A profile works for every app of the team, so an existing one can be used. Without a name, the script expects a profile called `Diskeed`: `xcrun notarytool store-credentials Diskeed --apple-id <apple-id> --team-id <team-id>`.
+- Keep the private EdDSA key in the keychain, under the account `ed25519`. Its public half is `SPARKLE_PUBLIC_ED_KEY` in `Config/Diskeed.xcconfig`. Back the key up: without it, no update can be signed.
+- Install uv (`brew install uv`), which runs dmgbuild, and the GitHub CLI (`brew install gh`).
+
+For every release:
+
+1. Run `make bump VERSION=x.y.z`. It sets the version, raises the build number, which Sparkle compares, and creates `docs/release-notes/x.y.z/` with a template per language.
+2. Write the release notes in every language, commit and push.
+3. Run `make dist`. It runs the tests, builds and signs the app, checks the signatures and the update key, builds the DMG, has Apple notarize it, and writes the signed appcast with all release notes to `build/dist`.
+4. Install from the DMG on a Mac and check the manual tests that fit the changes.
+5. Run `make publish`. It refuses unless `build/dist` was built from the pushed `HEAD` with a clean tree, then creates the GitHub release `vx.y.z`. From then on, installed copies are offered the update.
+
+`make release` stops after the signed app and zip in `build/release`, without notarization, for use on your own Mac. Each output folder has `BUILD_INFO` and `SHA256SUMS`.
+
+`make dmg-art` draws the background and the volume icon of the DMG to `design/dmg`. Run it after the app icon changed. The positions in `scripts/dmg_settings.py` must match `scripts/make_dmg_art.swift`.

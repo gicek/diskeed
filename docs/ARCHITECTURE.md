@@ -115,6 +115,12 @@ The extension puts a request on a named pasteboard and opens `diskeed://run` wit
 
 The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu.
 
+## Updates
+
+Sparkle is the only third-party code. `UpdateController` starts it, and the feed is `appcast.xml` of the latest GitHub release. An update is accepted only if it is signed with the EdDSA key whose public half is built into the app, and macOS checks the Developer ID signature as well.
+
+This is the only use of the network. Sparkle asks on the second launch whether to check automatically, sends no system profile, and Settings turns the check off. A debug build checks only when asked, since it would otherwise offer to replace itself with the latest release.
+
 ## Permissions
 
 The app is not sandboxed, because it works with disks and folders beyond those picked in a panel. It runs as the user, without a privileged helper, and uses the hardened runtime. Release builds omit `get-task-allow`, so that other processes cannot attach to an app with Full Disk Access.

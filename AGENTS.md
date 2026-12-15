@@ -11,11 +11,13 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 | Library | `DiskeedCore` and its tests, in `Packages/DiskeedKit/` |
 | Platform | macOS 26+, Swift 6 with complete concurrency checking |
 | Languages | Interface: English (source), Simplified and Traditional Chinese. Code, comments and documents: English |
-| Dependencies | System frameworks only |
+| Dependencies | Sparkle, for updates (pinned in `project.yml`). Otherwise system frameworks only |
+| Distribution | Notarized DMG and zip on GitHub Releases (`make dist`, `make publish`). Updates through Sparkle |
 
 ## Identifiers and formats
 
 - Never change the bundle identifiers (`com.gicek.diskeed`, `.finder`, `.cli`) or the URL scheme `diskeed`. Permissions and Finder requests depend on them.
+- Never change `SUFeedURL` or `SPARKLE_PUBLIC_ED_KEY`. Both are built into every release, and installed copies would never see another update.
 - Saved files and setting keys only gain optional fields. Never reorder `FolderSummary.Kind`.
 
 ## Build
@@ -37,7 +39,7 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 
 - Copy, never move. Never change or delete a source file. Delete only through Move to Trash, after a confirmation.
 - Write to a temporary file and rename it when complete. Never overwrite by default.
-- Send nothing over the network. Neither read nor show serial numbers.
+- Send nothing over the network. The only exception is the update check of Sparkle, which asks first, sends no system profile and can be turned off. Neither read nor show serial numbers.
 - The Finder extension only collects paths. Requests must pass `CopyRequest.take`, so that a web page cannot start a copy.
 
 ## Texts
@@ -57,7 +59,7 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 - `make check` passes without warnings. It covers format, tests, build and translations. New behavior in `DiskeedCore` has a test.
 - Tests use temporary folders and their own pasteboard names, never real settings, history or user files.
 - Interface changes are checked in a screenshot. Changes to the extension, permissions, hardware or copying go through the [manual checks](docs/DEVELOPMENT.md#testing). Say what was not tested.
-- The documents match the code. Write them in English, describe the current state only, and leave out dates, history, plans and personal information.
+- The documents match the code. Write them in English, describe the current state only, and leave out dates, history, plans and personal information. Release notes in `docs/release-notes/` are the exception: one folder per version, in every language of the interface.
 
 ## Commits
 

@@ -29,14 +29,17 @@ Diskeed helps most with many small files. The time for the large file depends on
 
 These are medians of five runs each, in turns, on a Mac with M5 Pro and macOS 27.2 and a 10 Gbps USB SSD formatted as exFAT. Finder was controlled by a script, verification in Diskeed was off, and every copy was compared with its source. Other disks, formats and files give other results. [Measure your own](docs/DEVELOPMENT.md#comparison-with-finder).
 
-## Requirements
+## Install
 
-- macOS 26 or later
-- To build: Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+Download [Diskeed.dmg](https://github.com/gicek/diskeed/releases/latest/download/Diskeed.dmg), open it and drag Diskeed to Applications. It requires macOS 26 or later.
+
+Diskeed updates itself. It asks before it checks for new versions, and **Settings > Updates** turns the check off.
 
 The interface is in English, Simplified Chinese and Traditional Chinese, and follows the system language.
 
 ## Build and run
+
+Building requires Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 brew install xcodegen
@@ -49,7 +52,7 @@ In the app, Settings turns on the Finder menu and leads to Full Disk Access, whi
 
 ## Privacy and safety
 
-- Diskeed sends nothing over the network and collects no data. History and caches stay in `~/Library/Application Support/Diskeed/`.
+- Diskeed collects no data. Its only network request is the check for updates on GitHub, which sends nothing about you or your Mac and can be turned off. History and caches stay in `~/Library/Application Support/Diskeed/`.
 - It copies and never moves. Source files are never changed, and existing files are kept unless you choose to overwrite them.
 - The only way to delete your files in Diskeed is Move to Trash, which asks first.
 
@@ -58,5 +61,7 @@ In the app, Settings turns on the Finder menu and leads to Full Disk Access, whi
 - [Design](docs/DESIGN.md): scope, behavior and interface rules
 - [Architecture](docs/ARCHITECTURE.md): structure, guarantees, algorithms and data
 - [Development](docs/DEVELOPMENT.md): building, testing, releasing and the command-line tool
+
+Diskeed includes [Sparkle](https://sparkle-project.org) for updates. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Read [AGENTS.md](AGENTS.md) before changing the code. Its rules apply to people and coding agents.
