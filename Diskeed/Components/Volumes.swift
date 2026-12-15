@@ -15,6 +15,34 @@ enum FileIcons {
         return i
     }
 
+    private static var small: [String: NSImage] = [:]
+
+    /// An icon at the size of a list row. The icons of the system hold sizes up to 1024 points, and a view scales
+    /// such an icon down again every time it draws it.
+    static func icon(_ path: String, side: CGFloat) -> NSImage {
+        let key = "\(Int(side)) \(path)"
+        if let i = small[key] { return i }
+        if small.count >= 500 { small = [:] }
+        let source = icon(path), pixels = Int(side * 2)
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return source }
+        // Before the context is created, which takes its scale from this size.
+        rep.size = NSSize(width: side, height: side)
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        source.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: rep.size)
+        image.addRepresentation(rep)
+        small[key] = image
+        return image
+    }
+
     /// The name of an app as Finder shows it.
     static func appName(_ path: String) -> String {
         if let n = names[path] { return n }
@@ -26,7 +54,7 @@ enum FileIcons {
     }
 
     /// Another disk may take the place of an ejected one, with the same path.
-    static func reset() { icons = [:]; names = [:] }
+    static func reset() { icons = [:]; small = [:]; names = [:] }
 }
 
 struct VolumeIcon: View {
