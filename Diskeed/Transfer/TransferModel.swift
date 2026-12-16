@@ -174,14 +174,14 @@ final class TransferModel {
             }
             e.run()
         }
-        Task { [weak self] in
-            while true {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard let self else { return }
-                guard let e = self.engine else { continue }
-                self.update(e.status)
-                if !self.isRunning { self.finished(); return }
-            }
+        follow { [weak self] in
+            guard let self else { return false }
+            // The engine exists once the plan is ready.
+            guard let e = self.engine else { return true }
+            self.update(e.status)
+            // The next copy of the queue, which may begin here, is followed on its own.
+            guard self.isRunning else { self.finished(); return false }
+            return true
         }
     }
 

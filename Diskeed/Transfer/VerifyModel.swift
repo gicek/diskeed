@@ -96,13 +96,11 @@ final class VerifyModel {
         verifier = v; self.mode = mode; saveError = nil; hasChecksums = false
         status = VerifyStatus()
         Thread.detachNewThread { v.run() }
-        Task { [weak self] in
-            while true {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard let self, self.verifier === v else { return }
-                self.status = v.status
-                if !self.isRunning { self.finished(v); return }
-            }
+        follow { [weak self] in
+            guard let self, self.verifier === v else { return false }
+            self.status = v.status
+            guard self.isRunning else { self.finished(v); return false }
+            return true
         }
     }
 

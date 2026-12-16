@@ -54,3 +54,15 @@ final class OnScreenValue<Value> {
         withMutation(keyPath: \.value) {}
     }
 }
+
+/// Brings the state of work on another thread to the main thread at regular intervals, until `read` returns false.
+/// Every page that shows such work follows it this way.
+@MainActor @discardableResult
+func follow(every interval: Duration = .milliseconds(250), _ read: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
+    Task { @MainActor in
+        while !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, read() else { return }
+        }
+    }
+}

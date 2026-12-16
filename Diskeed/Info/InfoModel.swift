@@ -26,12 +26,10 @@ final class InfoModel {
         folder = v?.isDirectory == true ? paths[0] : nil
         let j = job
         Thread.detachNewThread { j.run() }
-        Task { [weak self] in
-            while let self {
-                self.summary = j.summary
-                if self.summary.finished { return }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+        follow(every: .milliseconds(100)) { [weak self] in
+            guard let self else { return false }
+            self.summary = j.summary
+            return !self.summary.finished
         }
     }
     deinit { job.cancel() }

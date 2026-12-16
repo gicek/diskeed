@@ -72,12 +72,10 @@ final class SpaceModel {
             }
             if ok, !loaded { s.save() }
         }
-        poll = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard let self, self.generation == g, self.isScanning else { return }
-                self.progress = s.progress
-            }
+        poll = follow { [weak self] in
+            guard let self, self.generation == g, self.isScanning else { return false }
+            self.progress = s.progress
+            return true
         }
     }
 
