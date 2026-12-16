@@ -7,6 +7,7 @@ public enum SamplingPolicy {
     public static func hardwareInterval(onScreen: Bool, busy: Bool) -> Int { onScreen || busy ? 3 : 30 }
 
     /// Seconds between two reads of the processes. A rate is the average since the last read, so a longer interval
-    /// misses no activity.
-    public static func processInterval(onScreen: Bool) -> Int { onScreen ? 1 : 5 }
+    /// misses no activity. Reading them is the most expensive part of a sample, so only a list of processes that is
+    /// on screen gets the short interval. A window on another page does not.
+    public static func processInterval(listShown: Bool) -> Int { listShown ? 1 : 5 }
 }

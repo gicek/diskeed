@@ -136,13 +136,25 @@ final class AppModel {
     }
 
     /// Finds out whether a window is on screen. The item in the menu bar always is, and it has its own value.
+    /// The lists of processes that exist in a window. Set by the lists themselves.
+    @ObservationIgnored var processLists = 0 { didSet { paceProcesses() } }
+
+    private func paceProcesses() {
+        let every = SamplingPolicy.processInterval(listShown: Screen.isOn && processLists > 0)
+        processPace.withLock { p in
+            guard p.every != every else { return }
+            // A list that appears gets its first values with the next sample.
+            p.every = every; p.waited = every
+        }
+    }
+
     private func lookAtWindows() {
         let visible = NSApplication.shared.windows.contains {
             $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar")
         }
         guard visible != Screen.isOn else { return }
         Screen.isOn = visible
-        processPace.withLock { $0.every = SamplingPolicy.processInterval(onScreen: visible) }
+        paceProcesses()
         guard visible else { return }
         publish()
         Screen.catchUp()

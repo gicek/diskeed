@@ -4,12 +4,12 @@ import XCTest
 final class SamplingPolicyTests: XCTestCase {
     func testVisibleValuesStayCurrent() {
         XCTAssertEqual(SamplingPolicy.hardwareInterval(onScreen: true, busy: false), 3)
-        XCTAssertEqual(SamplingPolicy.processInterval(onScreen: true), 1)
+        XCTAssertEqual(SamplingPolicy.processInterval(listShown: true), 1)
     }
 
     func testHiddenAndIdleReadsLessOften() {
         XCTAssertGreaterThan(SamplingPolicy.hardwareInterval(onScreen: false, busy: false), 3)
-        XCTAssertGreaterThan(SamplingPolicy.processInterval(onScreen: false), 1)
+        XCTAssertGreaterThan(SamplingPolicy.processInterval(listShown: false), 1)
     }
 
     func testWorkKeepsTheHardwareCurrentWithoutAWindow() {

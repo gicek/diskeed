@@ -13,6 +13,8 @@ struct ProcessList: View {
                 if list.isEmpty { Label("No notable disk activity", systemImage: "moon.zzz").font(.callout).foregroundStyle(.secondary) }
             }
             .animation(.smooth(duration: 0.3), value: list.isEmpty)
+            .onAppear { model.processLists += 1 }
+            .onDisappear { model.processLists -= 1 }
     }
 }
 
