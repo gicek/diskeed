@@ -15,7 +15,7 @@ final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// What the last look was based on. The diagnosis only runs again when this changes.
     private var basis: [String]?
 
-    static var isEnabled: Bool { UserDefaults.standard.object(forKey: SettingKey.connectionNotices) as? Bool ?? true }
+    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: SettingKey.connectionNotices) }
 
     /// Must be called before the launch is finished, so that a click that starts the app arrives.
     func start() { UNUserNotificationCenter.current().delegate = self }

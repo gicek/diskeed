@@ -4,7 +4,10 @@ import SwiftUI
 struct DiskeedApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel.shared
-    @AppStorage(SettingKey.menuBar) private var menuBar = true
+    @AppStorage(setting: SettingKey.menuBar) private var menuBar
+
+    /// Before anything reads a setting.
+    init() { SettingKey.registerDefaults() }
 
     var body: some Scene {
         Window("Diskeed", id: "main") {

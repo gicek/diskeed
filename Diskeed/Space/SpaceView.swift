@@ -8,7 +8,7 @@ struct SpaceView: View {
     @State private var selection: String?
     @State private var hovered: SpaceItem?
     @State private var preview: URL?
-    @AppStorage(SettingKey.spaceInspector) private var showList = true
+    @AppStorage(setting: SettingKey.spaceInspector) private var showList
 
     var body: some View {
         let s = model.space

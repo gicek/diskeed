@@ -82,8 +82,8 @@ enum MenuBarIcon {
 
 struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(SettingKey.menuBarDisk) private var showDisk = false
-    @AppStorage(SettingKey.menuBarTransfer) private var showTransfer = true
+    @AppStorage(setting: SettingKey.menuBarDisk) private var showDisk
+    @AppStorage(setting: SettingKey.menuBarTransfer) private var showTransfer
     var body: some View {
         let c = content
         Image(nsImage: MenuBarIcon.image(c, wide: showDisk)).accessibilityLabel(text(c))

@@ -111,10 +111,10 @@ private struct WindowChrome: NSViewRepresentable {
 }
 
 private struct GeneralSettings: View {
-    @AppStorage(SettingKey.menuBar) private var menuBar = true
-    @AppStorage(SettingKey.menuBarDisk) private var menuBarDisk = false
-    @AppStorage(SettingKey.menuBarTransfer) private var menuBarTransfer = true
-    @AppStorage(SettingKey.connectionNotices) private var connectionNotices = true
+    @AppStorage(setting: SettingKey.menuBar) private var menuBar
+    @AppStorage(setting: SettingKey.menuBarDisk) private var menuBarDisk
+    @AppStorage(setting: SettingKey.menuBarTransfer) private var menuBarTransfer
+    @AppStorage(setting: SettingKey.connectionNotices) private var connectionNotices
     @State private var noticesDenied = false
     @State private var login = LoginItem.isEnabled
     @State private var loginError: String?
@@ -183,9 +183,9 @@ private struct GeneralSettings: View {
 }
 
 private struct TransferSettings: View {
-    @AppStorage(SettingKey.verify) private var verify = false
+    @AppStorage(setting: SettingKey.verify) private var verify
     @AppStorage(SettingKey.omitMetadataFiles) private var omitMetadataFiles: Bool?
-    @AppStorage(SettingKey.keepSystemFiles) private var keepSystemFiles = false
+    @AppStorage(setting: SettingKey.keepSystemFiles) private var keepSystemFiles
 
     var body: some View {
         Section("Options") {
