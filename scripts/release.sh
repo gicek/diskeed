@@ -16,6 +16,7 @@
 #
 # Each output folder gets BUILD_INFO (version, commit, Xcode, signing, notarization) and SHA256SUMS.
 # Intermediates (archive, export, DerivedData) go to build/intermediates and are rebuilt every run.
+# Downloaded packages stay in build/packages, so that a build does not depend on the network once it has them.
 #
 # Needs, and checks before building:
 # - Xcode and XcodeGen
@@ -58,7 +59,9 @@ dist_dir=$root/build/dist
 work=$root/build/intermediates
 archive=$work/Diskeed.xcarchive
 export_dir=$work/export
-xcodebuild=(xcodebuild -project Diskeed.xcodeproj -scheme Diskeed -configuration Release)
+packages=$root/build/packages
+xcodebuild=(xcodebuild -project Diskeed.xcodeproj -scheme Diskeed -configuration Release
+  -clonedSourcePackagesDirPath "$packages")
 # Updates are downloaded from the GitHub release of their version (see scripts/publish.sh).
 repo_url=https://github.com/gicek/diskeed
 key_account=${SPARKLE_KEY_ACCOUNT:-ed25519}
@@ -189,7 +192,7 @@ identity=$(sed -n '/^Authority=/{s///p;q;}' <<< "$details")
 
 step "Checking the update signing key"
 # An app whose SUPublicEDKey doesn't match the signing key would reject every later update.
-sparkle_bin=$work/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin
+sparkle_bin=$packages/artifacts/sparkle/Sparkle/bin
 public_key=$("$sparkle_bin/generate_keys" --account "$key_account" -p 2>/dev/null) \
   || fail "No EdDSA key under the keychain account \"$key_account\"; see Sparkle's generate_keys."
 [[ $(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$app/Contents/Info.plist") == "$public_key" ]] \
