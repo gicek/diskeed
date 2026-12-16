@@ -151,12 +151,10 @@ struct LiveNumbers: View {
 
 struct RateLine: View {
     let rate: DiskRate
-    var vertical = false
     /// Fixed column width, which lines up the numbers of a list.
     var column: CGFloat?
     var body: some View {
-        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
+        HStack(spacing: 12) {
             item("R", "Read speed", rate.read, .read); item("W", "Write speed", rate.write, .write)
         }
     }
