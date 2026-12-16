@@ -51,18 +51,29 @@ public struct FinderCopy: Identifiable, Codable, Sendable, Hashable {
     }
     /// The copied items at their source, for comparing them with the copies. Known only if Finder showed a source file
     /// that lies in one of the items: the folder of that item is the folder of all of them.
-    public var originals: [String]? {
+    public var originals: [String]? { originals { FileManager.default.fileExists(atPath: $0) } }
+
+    /// A folder inside an item can have the name of an item. The copy tells them apart: the source file has the same path
+    /// below the destination as below the folder of the items. Nil if that leaves more than one answer.
+    func originals(exists: (String) -> Bool) -> [String]? {
         guard let sourceFile, !names.isEmpty else { return nil }
+        var folders: [String] = []
         var path = sourceFile as NSString
         while path.length > 1 {
-            if names.contains(path.lastPathComponent) {
-                let folder = path.deletingLastPathComponent as NSString
-                return names.map { folder.appendingPathComponent($0) }
-            }
-            path = path.deletingLastPathComponent as NSString
+            let folder = path.deletingLastPathComponent
+            if names.contains(path.lastPathComponent) { folders.append(folder) }
+            path = folder as NSString
         }
-        return nil
+        func below(_ folder: String) -> String { String(sourceFile.dropFirst(folder == "/" ? 1 : folder.count + 1)) }
+        let folder =
+            folders.count == 1 ? folders.first : folders.first { exists((destination as NSString).appendingPathComponent(below($0))) }
+        return folder.map { f in names.map { (f as NSString).appendingPathComponent($0) } }
     }
+
+    /// How many finished copies the history keeps.
+    public static let historyLimit = 50
+    /// Clones and other copies that take no time are not worth an analysis.
+    public var isWorthRecording: Bool { elapsed >= 2 && itemsTotal > 0 }
 
     public var averageRate: Double { elapsed > 0.5 ? Double(bytesDone - bytesBefore) / elapsed : 0 }
     public var averageSize: Int64 { itemsTotal > 0 ? bytesTotal / Int64(itemsTotal) : 0 }

@@ -13,8 +13,23 @@ final class FinderCopyTests: DiskTestCase {
         XCTAssertEqual(c.originals?.first, "/Users/me/Pictures/Photos")
         c.sourceFile = "/Users/me/Elsewhere/b.jpg"
         XCTAssertNil(c.originals, "The file belongs to none of the items")
+        // A folder inside the item has the name of the item. Only the copy tells which of them was chosen.
+        c.names = ["data"]; c.sourceFile = "/src/data/data/f.bin"
+        XCTAssertEqual(c.originals { $0 == "/Volumes/X/Backup/data/data/f.bin" }, ["/src/data"])
+        XCTAssertEqual(c.originals { $0 == "/Volumes/X/Backup/data/f.bin" }, ["/src/data/data"])
+        XCTAssertNil(c.originals { _ in false }, "Not known without the copy")
         c.names = []
         XCTAssertNil(c.originals)
+    }
+
+    func testOnlyCopiesThatTakeTimeAreRecorded() {
+        var c = FinderCopy(destination: "/Volumes/X")
+        c.itemsTotal = 3; c.elapsed = 1.9
+        XCTAssertFalse(c.isWorthRecording)
+        c.elapsed = 2
+        XCTAssertTrue(c.isWorthRecording)
+        c.itemsTotal = 0
+        XCTAssertFalse(c.isWorthRecording)
     }
 
     /// Values of a real Finder copy of 1500 files with 20000 bytes each and one folder.

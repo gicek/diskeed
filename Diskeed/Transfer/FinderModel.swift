@@ -66,10 +66,9 @@ final class FinderModel {
     private func update() { active = watcher.copies.filter(\.isActive).map(analyze) }
 
     private func finished(_ c: FinderCopy) {
-        // Clones and other instant copies are not worth analyzing.
-        guard c.elapsed >= 2, c.itemsTotal > 0 else { return }
+        guard c.isWorthRecording else { return }
         history.insert(analyze(c), at: 0); opened = c.id
-        if history.count > 50 { history.removeLast(history.count - 50) }
+        if history.count > FinderCopy.historyLimit { history.removeLast(history.count - FinderCopy.historyLimit) }
         save()
     }
 
