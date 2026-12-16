@@ -285,16 +285,27 @@ final class AppModel {
         InfoPanels.shared.close(on: mountPoint)
     }
 
+    private nonisolated static let ejectAttempts = 5, ejectPause = 0.3
+
     func eject(_ v: VolumeInfo) {
         release(v.path)
         let url = URL(fileURLWithPath: v.path), name = v.name, tells = v.kind == .external
         DispatchQueue.global().async {
-            do {
-                try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+            // A reader only stops after the folder that it is reading, so the disk may still be in use for a moment.
+            var failure: Error?
+            for attempt in 0..<Self.ejectAttempts {
+                if attempt > 0 { Thread.sleep(forTimeInterval: Self.ejectPause) }
+                do {
+                    try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+                    failure = nil
+                    break
+                } catch { failure = error }
+            }
+            if let failure {
+                DispatchQueue.main.async { NSAlert(error: failure).runModal() }
+            } else if tells {
                 // macOS has written everything by now. Only then is it safe to pull the cable.
-                if tells { DispatchQueue.main.async { MainActor.assumeIsolated { ConnectionNotifier.shared.ejected(name) } } }
-            } catch {
-                DispatchQueue.main.async { NSAlert(error: error).runModal() }
+                DispatchQueue.main.async { MainActor.assumeIsolated { ConnectionNotifier.shared.ejected(name) } }
             }
         }
     }
