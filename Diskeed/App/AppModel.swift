@@ -27,6 +27,7 @@ final class AppModel {
     let space = SpaceModel()
     let bench = BenchModel()
     let finder = FinderModel()
+    let verify = VerifyModel()
     let breakdown = BreakdownModel()
 
     @ObservationIgnored private let queue = DispatchQueue(label: "diskeed.sampler", qos: .utility)
@@ -144,12 +145,12 @@ final class AppModel {
         processPace.withLock { $0.every = SamplingPolicy.processInterval(onScreen: visible) }
         guard visible else { return }
         publish()
-        transfer.cameOnScreen(); finder.cameOnScreen(); space.cameOnScreen(); bench.cameOnScreen()
+        transfer.cameOnScreen(); finder.cameOnScreen(); space.cameOnScreen(); bench.cameOnScreen(); verify.cameOnScreen()
         if tick - hardwareTick >= SamplingPolicy.hardwareInterval(onScreen: true, busy: isBusy) { refreshHardware() }
     }
 
     /// Something measures or moves data, so background work has to wait and a benchmark would be wrong.
-    var isBusy: Bool { isCopying || bench.isRunning || space.isScanning }
+    var isBusy: Bool { isCopying || bench.isRunning || space.isScanning || verify.isRunning }
     var isCopying: Bool { transfer.isRunning || !finder.active.isEmpty }
 
     func refreshHardware() {
@@ -202,6 +203,12 @@ final class AppModel {
     func showTransfer(_ tab: TransferTab) { transferTab = tab; page = .section(.transfer) }
     /// Opens the page of a disk, from a notification. A disk that is gone by now leads to the overview.
     func showVolume(_ id: String) { page = .volume(id); openMain?(); NSApp.activate(); refreshHardware() }
+    /// Compares the items of the finished transfer with their copies.
+    func verifyCopies() {
+        guard let folder = transfer.destination, !verify.isRunning else { return }
+        verify.reset(); verify.originals = transfer.sources; verify.folder = folder
+        showTransfer(.verify); verify.start()
+    }
     private func activate(_ section: AppSection) { page = .section(section); openMain?(); NSApp.activate() }
     /// Opens the main window, even when only the menu bar item is left. Set by the scene.
     @ObservationIgnored var openMain: (() -> Void)?

@@ -8,7 +8,11 @@ struct TransferView: View {
         @Bindable var m = model
         let t = model.transfer
         Group {
-            if model.transferTab == .finder { FinderCopiesView() } else if let s = t.status { RunningView(status: s) } else { SetupView() }
+            switch model.transferTab {
+            case .finder: FinderCopiesView()
+            case .own: if let s = t.status { RunningView(status: s) } else { SetupView() }
+            case .verify: VerifyView()
+            }
         }
         .navigationTitle("Transfer")
         .navigationSubtitle(subtitle(t))
@@ -17,6 +21,7 @@ struct TransferView: View {
                 Picker("Content", selection: $m.transferTab) { ForEach(TransferTab.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .pickerStyle(.segmented).fixedSize()
             }
+            if model.transferTab == .verify { VerifyToolbar(verify: model.verify) }
             if model.transferTab == .own, let s = t.status {
                 if s.isActive {
                     ToolbarItemGroup {
@@ -30,6 +35,14 @@ struct TransferView: View {
                     ToolbarItemGroup {
                         if let d = t.destination {
                             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.open(d) }.help("Show in Finder")
+                        }
+                        if t.checksumFile != nil {
+                            Button("Save Checksums…", systemImage: "square.and.arrow.down") { t.saveChecksums() }
+                                .help("Save the SHA-256 checksums of the copied files as a list")
+                        }
+                        if t.canVerifyLater {
+                            Button("Verify", systemImage: "checkmark.shield") { model.verifyCopies() }
+                                .help("Read the copies again and compare them with the originals")
                         }
                         if s.phase != .finished || !s.failures.isEmpty {
                             Button("Retry", systemImage: "arrow.clockwise") { t.retry() }.help(
@@ -47,6 +60,7 @@ struct TransferView: View {
 
     private func subtitle(_ t: TransferModel) -> String {
         if model.transferTab == .finder { return String(localized: "Analyzes copies made in Finder") }
+        if model.transferTab == .verify { return String(localized: "Compares copies with their originals") }
         guard let s = t.status else { return String(localized: "Copies files and analyzes the speed") }
         guard let p = t.plan else { return s.phase.title }
         return "\(p.sourceVolume?.name ?? "") → \(p.targetVolume?.name ?? "")"
@@ -157,19 +171,8 @@ private struct SetupView: View {
         }
     }
 
-    private func well<C: View>(_ highlighted: Bool = false, @ViewBuilder _ c: () -> C) -> some View {
-        c().padding(18).frame(maxWidth: .infinity, minHeight: 210, maxHeight: .infinity, alignment: .top)
-            .background(
-                highlighted ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(Color.cardFill),
-                in: .rect(cornerRadius: 22, style: .continuous)
-            )
-            .overlay {
-                if highlighted { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) }
-            }
-    }
-
     private func source(_ t: TransferModel) -> some View {
-        well(targeted) {
+        Well(highlighted: targeted) {
             if t.sources.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "square.and.arrow.down").font(.system(size: 34, weight: .light)).foregroundStyle(Color.accentColor)
@@ -201,7 +204,7 @@ private struct SetupView: View {
     }
 
     private func destination(_ t: TransferModel) -> some View {
-        well {
+        Well {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Destination").font(.headline); Spacer()
@@ -283,7 +286,23 @@ private struct SetupView: View {
     }
 }
 
-private struct FileRow<Trailing: View>: View {
+/// One side of a transfer or a verification. It is highlighted while files are dragged over the page.
+struct Well<Content: View>: View {
+    var highlighted = false
+    @ViewBuilder var content: Content
+    var body: some View {
+        content.padding(18).frame(maxWidth: .infinity, minHeight: 210, maxHeight: .infinity, alignment: .top)
+            .background(
+                highlighted ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(Color.cardFill),
+                in: .rect(cornerRadius: 22, style: .continuous)
+            )
+            .overlay {
+                if highlighted { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) }
+            }
+    }
+}
+
+struct FileRow<Trailing: View>: View {
     let url: URL
     @ViewBuilder let trailing: Trailing
     var body: some View {

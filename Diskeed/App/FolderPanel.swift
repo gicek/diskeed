@@ -1,4 +1,5 @@
 import AppKit
+import DiskeedCore
 
 /// Open panels for files and folders.
 @MainActor
@@ -18,6 +19,29 @@ enum FolderPanel {
         panel.allowsMultipleSelection = true
         panel.message = String(localized: "Choose the files or folders to copy")
         return run(panel)
+    }
+
+    static func copies() -> URL? {
+        let panel = folders(prompt: String(localized: "Choose"))
+        panel.message = String(localized: "Choose the folder that holds the copies")
+        return run(panel).first
+    }
+
+    static func originals() -> [URL] {
+        let panel = folders(prompt: String(localized: "Choose"))
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.message = String(localized: "Choose the originals, or a list of checksums")
+        return run(panel)
+    }
+
+    /// Where to save a list of checksums. The panel asks before it replaces a file.
+    static func checksums(name: String, in folder: URL?) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name + "." + ChecksumManifest.fileExtension
+        panel.directoryURL = folder
+        panel.message = String(localized: "The paths in the list are relative to the folder of the items.")
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private static func folders(prompt: String) -> NSOpenPanel {

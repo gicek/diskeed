@@ -46,6 +46,15 @@ final class TransferModel {
     }
     @ObservationIgnored private var measuredExpectedNow = 0.0
 
+    /// The checksums of the verified copy on screen, in a temporary file. In memory, the list of a large copy would take
+    /// up much space for as long as the result is on screen.
+    private(set) var checksumFile: URL?
+    /// The file that is being written. Another value by the time it is complete means that the result is gone.
+    @ObservationIgnored private var pendingChecksums: URL?
+    /// A finished copy without verification can be compared with its originals afterwards. With files of the same name,
+    /// the copies may have other names, so there is nothing to compare by name.
+    var canVerifyLater: Bool { status?.phase == .finished && !isVerified && plan?.conflicts == 0 && destination != nil }
+
     /// Copies requested from Finder that have not started yet.
     private(set) var queue: [CopyRequest] = []
     private var autoStart = false
@@ -159,6 +168,7 @@ final class TransferModel {
         let resuming = unfinished.flatMap { $0.sources == plan.sources && $0.destination == plan.destination ? $0.folders : nil } ?? []
         let policy = policy, verify = verify
         unfinished = nil; engine = nil; cancelsAtStart = false; isVerified = verify; findings = []
+        dropChecksums()
         var first = TransferStatus()
         first.phase = .preparing
         status = first
@@ -206,22 +216,63 @@ final class TransferModel {
 
     private func finished() {
         if status?.phase != .finished, let e = engine { unfinished = (e.plan.sources, e.plan.destination, e.createdDirectories) }
+        let done = engine
         engine = nil
         // The list of a large copy takes up much memory. The result page only needs the totals, and a retry plans again.
         plan?.discardItems()
         // Stop after a failure or a cancellation, so that the next copy does not hide the result.
         if let s = status, s.phase == .finished, s.failures.isEmpty, !queue.isEmpty { startNext(); return }
+        if isVerified, let s = status, s.phase == .finished, s.verified > 0, let done { keepChecksums(done) }
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         AppModel.shared.refreshHardware()
     }
 
     func togglePause() { if let e = engine { e.setPaused(!e.status.paused); status = e.status } }
     func cancel() { if let engine { engine.cancel() } else if isRunning { cancelsAtStart = true } }
+    private func keepChecksums(_ engine: CopyEngine) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "Diskeed-\(UUID().uuidString).\(ChecksumManifest.fileExtension)")
+        pendingChecksums = url
+        DispatchQueue.global(qos: .utility).async {
+            let written = (try? engine.checksums.text.write(to: url, atomically: true, encoding: .utf8)) != nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if written, self.pendingChecksums == url {
+                        self.checksumFile = url
+                    } else {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Also called when the app quits, so that the temporary file does not stay behind.
+    func dropChecksums() {
+        if let checksumFile { try? FileManager.default.removeItem(at: checksumFile) }
+        checksumFile = nil; pendingChecksums = nil
+    }
+
+    /// Saves the list next to the copies by default, because its paths start from the destination folder.
+    func saveChecksums() {
+        guard let checksumFile, let name = sources.first?.deletingPathExtension().lastPathComponent,
+            let url = FolderPanel.checksums(name: name, in: destination)
+        else { return }
+        do {
+            // Written to a temporary file first and renamed when complete.
+            try Data(contentsOf: checksumFile).write(to: url, options: .atomic)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
     func reset() {
         guard !isRunning else { return }
+        dropChecksums()
         unfinished = nil; status = nil; findings = []; sources = []; plan = nil; estimate = nil
         verify = Self.verifiesByDefault
     }
     /// Runs the same copy again. Finished files are skipped.
-    func retry() { guard !isRunning else { return }; status = nil; findings = []; replan() }
+    func retry() { guard !isRunning else { return }; dropChecksums(); status = nil; findings = []; replan() }
 }

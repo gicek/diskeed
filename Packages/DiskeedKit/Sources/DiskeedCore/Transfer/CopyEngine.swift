@@ -596,6 +596,16 @@ public final class CopyEngine: @unchecked Sendable {
 
     // MARK: Verification
 
+    /// The checksums of the files that this copy wrote and verified, with paths relative to the destination folder.
+    public var checksums: ChecksumManifest {
+        let root = plan.destination.hasSuffix("/") ? plan.destination : plan.destination + "/"
+        return ChecksumManifest(
+            checks.current.map {
+                .init(path: $0.path.hasPrefix(root) ? String($0.path.dropFirst(root.count)) : $0.path, digest: Verifier.hex($0.digest))
+            }
+            .sorted { $0.path < $1.path })
+    }
+
     private func verifyAll() throws {
         let list = checks.current
         state.withLock {

@@ -17,6 +17,28 @@
         }
       }
     },
+    "%@ bytes instead of %@ bytes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bytes instead of %2$@ bytes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 字节，应为 %2$@ 字节"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 位元組，應為 %2$@ 位元組"
+          }
+        }
+      }
+    },
     "%@ of %@ are left." : {
       "localizations" : {
         "en" : {
@@ -733,6 +755,22 @@
         }
       }
     },
+    "Copy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本"
+          }
+        }
+      }
+    },
     "Copying" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1045,6 +1083,22 @@
         }
       }
     },
+    "Line %lld does not hold a SHA-256 checksum." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 行不是 SHA-256 校验和。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 行不是 SHA-256 檢查碼。"
+          }
+        }
+      }
+    },
     "Liquid detected" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1057,6 +1111,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "偵測到液體"
+          }
+        }
+      }
+    },
+    "Listing files" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在列出文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在列出檔案"
           }
         }
       }
@@ -1171,6 +1241,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前 %1$@，合理值約 %2$@。"
+          }
+        }
+      }
+    },
+    "Original" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原件"
           }
         }
       }

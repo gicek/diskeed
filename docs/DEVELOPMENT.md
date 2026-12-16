@@ -44,6 +44,7 @@ Finder, permissions and hardware need manual checks with `make run`. Choose thos
 - **Finder copies**: drag and drop, copy and paste, several items, and canceling
 - **Finder menu**: every command, with Diskeed running and not running
 - **Permissions**: Full Disk Access before and after it is granted
+- **Verification**: copies on APFS, exFAT and SMB, a changed, a missing and an unreadable file, and a list checked with `shasum -a 256 -c`
 - **Notifications**: a USB 3 disk on a USB 2.0 cable, the permission prompt, a click on the notification, and the setting turned off. `-debugNotice YES` sends a sample
 - **Eject**: while a disk is being scanned or analyzed
 - **Interface**: light and dark appearance, at the minimum window size, in all languages
@@ -79,6 +80,7 @@ The permission prompts are in `project.yml` and `InfoPlist.xcstrings`. Change bo
 | `activity`, `finder` | Live throughput, and Finder copies |
 | `info`, `scan` | Size and content of files and folders |
 | `bench` | Benchmark of a disk |
+| `verify`, `checksums` | Comparison of a copy with its original or with a list of checksums, and such a list for `shasum`. `verify` ends with status 1 if anything differs |
 | `copy` | Copies files. Exits with 0 only if every file was copied |
 
 It has the permissions of the terminal, not those of the app.

@@ -189,6 +189,22 @@
         }
       }
     },
+    "%lld different" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个不一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個不一致"
+          }
+        }
+      }
+    },
     "%lld failed" : {
       "localizations" : {
         "zh-Hans" : {
@@ -273,6 +289,40 @@
         }
       }
     },
+    "%lld files do not match" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file does not match"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files do not match"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个文件未通过校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個檔案未通過驗證"
+          }
+        }
+      }
+    },
     "%lld files failed" : {
       "localizations" : {
         "en" : {
@@ -303,6 +353,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個檔案失敗"
+          }
+        }
+      }
+    },
+    "%lld files with problems" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file with problems"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files with problems"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个文件有问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個檔案有問題"
           }
         }
       }
@@ -557,6 +641,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個不佔空間的項目未列出"
+          }
+        }
+      }
+    },
+    "%lld left out" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略去 %lld 个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略去 %lld 個"
+          }
+        }
+      }
+    },
+    "%lld missing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个缺失"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個遺失"
           }
         }
       }
@@ -973,6 +1089,40 @@
         }
       }
     },
+    "All %lld files are identical" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is identical"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All %lld files are identical"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部 %lld 个文件一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部 %lld 個檔案一致"
+          }
+        }
+      }
+    },
     "All done" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1321,6 +1471,22 @@
         }
       }
     },
+    "Average: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均：%@"
+          }
+        }
+      }
+    },
     "Band" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1449,6 +1615,22 @@
         }
       }
     },
+    "Cancel the verification" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消驗證"
+          }
+        }
+      }
+    },
     "Channel %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1529,6 +1711,40 @@
         }
       }
     },
+    "Checksums of %lld files saved" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checksum of %lld file saved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checksums of %lld files saved"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已存储 %lld 个文件的校验和"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存 %lld 個檔案的檢查碼"
+          }
+        }
+      }
+    },
     "Choose" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1593,6 +1809,22 @@
         }
       }
     },
+    "Choose a Folder…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件夹…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇檔案夾⋯"
+          }
+        }
+      }
+    },
     "Choose a destination folder" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1653,6 +1885,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇要拷貝的檔案或檔案夾"
+          }
+        }
+      }
+    },
+    "Choose the folder that holds the copies" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择存放副本的文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇存放副本的檔案夾"
+          }
+        }
+      }
+    },
+    "Choose the folder to compare with" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择要比对的文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇要比對的檔案夾"
+          }
+        }
+      }
+    },
+    "Choose the originals, or a list of checksums" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择原件，或一份校验和清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇原件，或一份檢查碼列表"
           }
         }
       }
@@ -1749,6 +2029,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "常用檔案夾"
+          }
+        }
+      }
+    },
+    "Compare" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比對"
+          }
+        }
+      }
+    },
+    "Compares copies with their originals" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比对副本与原件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比對副本與原件"
           }
         }
       }
@@ -2089,6 +2401,22 @@
         }
       }
     },
+    "Create a list of the SHA-256 checksums of the originals" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为原件生成 SHA-256 校验和清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為原件產生 SHA-256 檢查碼列表"
+          }
+        }
+      }
+    },
     "Created" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2197,6 +2525,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置識別碼"
+          }
+        }
+      }
+    },
+    "Different" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不一致"
           }
         }
       }
@@ -2369,6 +2713,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖入檔案或檔案夾"
+          }
+        }
+      }
+    },
+    "Drop the originals here" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖入原件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖入原件"
           }
         }
       }
@@ -2661,6 +3021,38 @@
         }
       }
     },
+    "Folder with the Copies" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本所在的文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本所在的檔案夾"
+          }
+        }
+      }
+    },
+    "Folder with the Files" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件所在的文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案所在的檔案夾"
+          }
+        }
+      }
+    },
     "Folders" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2901,6 +3293,22 @@
         }
       }
     },
+    "Identical" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致"
+          }
+        }
+      }
+    },
     "Idle" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3125,6 +3533,22 @@
         }
       }
     },
+    "List of Checksums" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验和清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查碼列表"
+          }
+        }
+      }
+    },
     "Live" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3297,6 +3721,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選單列"
+          }
+        }
+      }
+    },
+    "Missing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遺失"
           }
         }
       }
@@ -3477,6 +3917,22 @@
         }
       }
     },
+    "New Verification" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增驗證"
+          }
+        }
+      }
+    },
     "No Finder Copies" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3509,6 +3965,22 @@
         }
       }
     },
+    "No differences" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有差异"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有差異"
+          }
+        }
+      }
+    },
     "No errors" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3521,6 +3993,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有錯誤"
+          }
+        }
+      }
+    },
+    "No files to compare" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可比对的文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可比對的檔案"
           }
         }
       }
@@ -3601,6 +4089,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正面"
+          }
+        }
+      }
+    },
+    "Not all files were read" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读完全部文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未讀完全部檔案"
           }
         }
       }
@@ -3697,6 +4201,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提示"
+          }
+        }
+      }
+    },
+    "Nothing was verified" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有完成校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有完成驗證"
           }
         }
       }
@@ -3927,6 +4447,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選項"
+          }
+        }
+      }
+    },
+    "Or a list of checksums (.sha256)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或一份校验和清单（.sha256）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或一份檢查碼列表（.sha256）"
+          }
+        }
+      }
+    },
+    "Originals" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原件"
           }
         }
       }
@@ -4444,6 +4996,38 @@
         }
       }
     },
+    "Read the copies again and compare them with the originals" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新读取副本并与原件比对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新讀取副本並與原件比對"
+          }
+        }
+      }
+    },
+    "Reads both sides completely and compares their SHA-256 checksums. Nothing is changed. Files that only the folder of the copies holds are not looked at." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整读取两边并比对 SHA-256 校验和，不会改动任何内容。只存在于副本文件夹中的文件不在比对范围内。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整讀取兩邊並比對 SHA-256 檢查碼，不會更動任何內容。只存在於副本檔案夾中的檔案不在比對範圍內。"
+          }
+        }
+      }
+    },
     "Reads the copied files again and compares SHA-256 values. Takes longer." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4648,6 +5232,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "運作速度低於裝置支援的速度"
+          }
+        }
+      }
+    },
+    "Save Checksums…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储校验和…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存檢查碼⋯"
+          }
+        }
+      }
+    },
+    "Save the SHA-256 checksums of the copied files as a list" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将已复制文件的 SHA-256 校验和存储为清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將已拷貝檔案的 SHA-256 檢查碼儲存為列表"
+          }
+        }
+      }
+    },
+    "Save the SHA-256 checksums of the originals as a list" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将原件的 SHA-256 校验和存储为清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將原件的 SHA-256 檢查碼儲存為列表"
           }
         }
       }
@@ -5390,6 +6022,70 @@
         }
       }
     },
+    "The folder that holds the copies under the names of the originals, such as the destination of a transfer." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本以原件的名称存放在其中的文件夹，例如一次传输的目标文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本以原件的名稱存放在其中的檔案夾，例如一次傳輸的目標檔案夾。"
+          }
+        }
+      }
+    },
+    "The folder that the paths in the list start from." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清单中的路径以此文件夹为起点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表中的路徑以此檔案夾為起點。"
+          }
+        }
+      }
+    },
+    "The list could not be saved" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法存储清单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存列表"
+          }
+        }
+      }
+    },
+    "The paths in the list are relative to the folder of the items." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清单中的路径相对于这些项目所在的文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表中的路徑相對於這些項目所在的檔案夾。"
+          }
+        }
+      }
+    },
     "The scan could not start" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5482,6 +6178,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "卷宗已使用空間與掃描合計之差。常見原因：系統卷宗、APFS 快照、虛擬記憶體，以及沒有權限讀取的檔案夾。"
+          }
+        }
+      }
+    },
+    "The verification could not run" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法进行校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法進行驗證"
           }
         }
       }
@@ -5759,6 +6471,22 @@
       }
     },
     "Verification" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證"
+          }
+        }
+      }
+    },
+    "Verify" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {

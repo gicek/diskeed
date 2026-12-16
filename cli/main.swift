@@ -32,6 +32,8 @@ struct Command {
         case "copy":
             check(values: 2...Int.max, options: ["--verify", "--overwrite", "--skip", "--no-metadata-files", "--keep-system-files"])
             copy()
+        case "verify": check(values: 2...2, options: ["--checksums"]); verify()
+        case "checksums": check(values: 1...Int.max); checksums()
         default: usage()
         }
     }
@@ -48,6 +50,9 @@ struct Command {
               scan <folder> [--watch]            used space of a folder
               bench <volume> [GB] [sustained GB] benchmark a disk
               copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files] [--keep-system-files]
+              verify <original> <copy>           compare a file or folder with its copy
+              verify --checksums <list> <folder> check the files of a folder against a list of checksums
+              checksums <item>...                print SHA-256 checksums, as shasum reads them
             """)
         exit(64)
     }
@@ -232,6 +237,55 @@ struct Command {
         for f in s.failures { FileHandle.standardError.write(Data("failed: \(f)\n".utf8)) }
         if let f = s.fatal { fail(f) }
         exit(s.phase == .finished && s.failures.isEmpty ? 0 : 1)
+    }
+
+    // MARK: Verification
+
+    /// Blocks until the end. Ctrl-C ends it in order, and the result so far is still printed.
+    private func run(_ verifier: Verifier) -> VerifyStatus {
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupt.setEventHandler { verifier.cancel() }
+        interrupt.resume()
+        defer { interrupt.cancel() }
+        return verifier.run()
+    }
+
+    private func note(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+
+    private func problems(_ s: VerifyStatus) {
+        for p in s.problems { print("\(p.kind.rawValue): \(p.path)\(p.detail.map { " (\($0))" } ?? "")") }
+        if s.problemCount > s.problems.count { print("and \(s.problemCount - s.problems.count) more") }
+    }
+
+    private func verify() {
+        let paths = values.map(absolute)
+        let job: Verifier.Job =
+            options.contains("--checksums")
+            ? .check(manifest: paths[0], folder: paths[1]) : .compare([.init(original: paths[0], copy: paths[1])])
+        let s = run(Verifier(job))
+        problems(s)
+        if let f = s.fatal { fail(f) }
+        let rate = s.elapsed > 0 ? Fmt.rate(Double(s.bytesDone) / s.elapsed) : "-"
+        print("\(s.phase.title): \(s.filesDone) of \(s.filesTotal) files, \(Fmt.bytes(s.bytesDone)) in \(seconds(s.elapsed)), \(rate)")
+        print(
+            "  \(s.identical) identical, \(s.different) different, \(s.missing) missing, \(s.unreadable) unreadable, \(s.skipped) left out"
+        )
+        exit(s.phase == .finished && s.problemCount == 0 ? 0 : 1)
+    }
+
+    /// The list goes to the standard output and everything else to the standard error, so that the output can be saved as it is.
+    private func checksums() {
+        let verifier = Verifier(.digest(values.map(absolute)))
+        let s = run(verifier)
+        if let f = s.fatal { fail(f) }
+        guard let list = verifier.manifest else { fail("Cancelled.") }
+        print(list.text, terminator: "")
+        for p in s.problems { note("\(p.kind.rawValue): \(p.path)\(p.detail.map { " (\($0))" } ?? "")") }
+        note(
+            "\(list.entries.count) files, \(Fmt.bytes(s.bytesDone)) in \(seconds(s.elapsed)), \(s.problemCount) unreadable, \(s.skipped) left out"
+        )
+        exit(s.problemCount == 0 ? 0 : 1)
     }
 
     // MARK: Output

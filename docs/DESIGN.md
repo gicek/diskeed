@@ -35,7 +35,7 @@ The sidebar lists five pages and every mounted disk.
 | Page | Behavior |
 |---|---|
 | Overview | Total throughput over the last minute, Finder copies in progress, warnings, disks and active apps |
-| Transfer | Finder copies with their history, and new transfers |
+| Transfer | Finder copies with their history, new transfers, and the verification of existing copies |
 | Space | Treemap with a list, or the largest files. Opens with the previous result and then catches up with changes |
 | Benchmark | Runs the tests on a disk and keeps the results |
 | Ports | State, cable, power and devices of each physical port |
@@ -54,6 +54,12 @@ Files with the same name are handled in one of three ways:
 | Overwrite | Existing files are replaced |
 
 Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
+
+### Verification
+
+The Verify tab compares originals with the copies of the same names in a folder, such as the destination of a transfer. It reads both sides completely, compares SHA-256 checksums, and changes nothing. The result names every file that differs, is missing or cannot be read, with the sizes where they differ. Files that only the folder of the copies holds are not looked at, and files that a transfer leaves out, such as `.DS_Store`, are not missing. A finished transfer without verification offers this comparison, unless files of the same name existed, since the copies may then have other names.
+
+A list of checksums is a text file in the format of `shasum -a 256`, with paths relative to the folder of the items. The tab saves one for the originals, and a verified transfer saves one for the files it wrote. A file that ends in `.sha256` in place of the originals is checked against the files in the chosen folder.
 
 ### Notifications
 

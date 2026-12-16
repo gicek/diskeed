@@ -38,6 +38,8 @@ The list of items exists only until the copy ends. The result page uses the tota
 
 The volume is synchronized before the copy is reported as finished. If that fails, the copy fails. Verification reads the files written in this run again and compares SHA-256 values. Skipped and cloned files are not verified.
 
+`Verifier` works after the fact and only reads. It lists the originals, then four workers read each original and its copy at the same time, past the system cache, and compare SHA-256 values. A different size is reported without reading. `ChecksumManifest` reads and writes lists in the format of `shasum`, with the escaping of the GNU tools for names with a backslash or a line break. The checksums of a verified copy are written to a temporary file when it ends, because the list of a large copy would take up much memory while the result is on screen.
+
 Files are cloned if all sources are on the APFS volume of the destination. Sources on several volumes are handled per source: the planner looks up the name form and the metadata support for each of them and adds up the space they need. Otherwise, files under 64 MB are copied by eight workers, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
 
 `fcopyfile` writes an extra `._` file per file on exFAT, which halves the speed for small files. Files without metadata worth keeping therefore get only their times and permissions set. Existing `._` files are recognized by their AppleDouble header and left out, since macOS recreates them.

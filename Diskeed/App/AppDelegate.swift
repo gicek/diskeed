@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
+    func applicationWillTerminate(_ n: Notification) { AppModel.shared.transfer.dropChecksums() }
+
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
         AppModel.shared.openMain?()
         return false

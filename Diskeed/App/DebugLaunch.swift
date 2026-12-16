@@ -17,6 +17,7 @@ import SwiftUI
 /// | `-debugSpace <folder>` | Scans a folder, with `-debugFiles YES` for the largest files |
 /// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |
 /// | `-debugBench YES` | Benchmarks the first external disk |
+/// | `-debugVerify <original> -debugTo <folder>` | Compares an item with its copy in a folder, or checks a list of checksums |
 /// | `-debugNotice YES` | Sends the notification of a disk that dropped to USB 2.0, for the first disk |
 @MainActor
 enum DebugLaunch {
@@ -51,6 +52,15 @@ enum DebugLaunch {
                 await wait { model.space.isScanning }
                 model.space.mode = .files
             }
+        }
+        if let original = arguments.string(forKey: "debugVerify") {
+            model.showTransfer(.verify)
+            model.verify.add([URL(fileURLWithPath: original)])
+            if let to = arguments.string(forKey: "debugTo") {
+                model.verify.folder = URL(fileURLWithPath: to)
+                if arguments.bool(forKey: "debugStart") { model.verify.start() }
+            }
+            return
         }
         if arguments.bool(forKey: "debugNotice"), let disk = model.volumes.first {
             ConnectionNotifier.shared.post(
