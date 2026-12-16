@@ -89,11 +89,11 @@ Apple does not document this behavior, so it can change with a macOS update.
 
 ## Space
 
-`SpaceScanner` reads directories with `getattrlistbulk` on eight threads. Each thread finishes one directory before it opens the next, because nested reads can repeat entries endlessly on SMB volumes. Only folders and files of at least 20 MB stay in memory. Hard links count once, in the folder that was read first. When that link is deleted or moved away, another known link takes over its size. A volume mounted inside the folder is not entered, and iCloud files are not downloaded. The startup disk is scanned at `/System/Volumes/Data`, where each file appears once.
+`SpaceScanner` reads directories with `getattrlistbulk` on eight threads. Each thread finishes one directory before it opens the next, because nested reads can repeat entries endlessly on SMB volumes. Only folders and files of at least 20 MB stay in memory. Hard links count once, in the folder that was read first. When that link is deleted or moved away, the other folders that are known to hold a link are read again, and the first that still has one takes over its size. macOS can report the change of a file with several links under the folder of another link, so a total can stay behind until that folder changes or is scanned again. A volume mounted inside the folder is not entered, and iCloud files are not downloaded. The startup disk is scanned at `/System/Volumes/Data`, where each file appears once.
 
 FSEvents keeps the result current. A saved scan contains the last event ID, so reopening it replays only later changes. Ten seconds after the page is closed, the index is saved and unloaded, and it is loaded again when the page opens. An index is not saved while it catches up with past changes, and one that cannot be saved stays in memory until the next attempt.
 
-`FolderInfo` counts content types for the info panel and the storage bar, by location first and file extension second. For the storage bar, `BreakdownModel` runs it in the background when `BreakdownPolicy` finds that a disk's used space changed by 5 GB or 1%, or that the result is a day old. Low Power Mode pauses this. A background count gives way to copies, scans and benchmarks within a second, while a count that the user started goes on. Every count, scan and info panel on a disk stops before the disk is ejected. The startup disk is included only with Full Disk Access, which avoids a series of permission prompts.
+`FolderInfo` counts content types for the info panel and the storage bar, by location first and file extension second. For the storage bar, `BreakdownModel` runs it in the background when `BreakdownPolicy` finds that a disk's used space changed by 5 GB, or by 1% of its capacity if that is more, or that the result is a day old. Low Power Mode pauses this. A background count gives way to copies, scans and benchmarks within a second, while a count that the user started goes on. Every count, scan and info panel on a disk stops before the disk is ejected. The startup disk is included only with Full Disk Access, which avoids a series of permission prompts.
 
 ## Hardware
 
@@ -119,11 +119,11 @@ Most port fields are undocumented and vary by Mac and macOS version. A missing f
 
 ## Benchmark
 
-The tests bypass the system cache, include the final flush in sequential write times and use random data, so neither caching nor compression inflates the results. Small-file tests follow the same steps as the copy engine, which makes their per-file cost usable for estimates. Test files go to a hidden folder on the disk, or to the user's Caches folder for the startup disk, and are removed afterwards. The next benchmark removes anything a crash left behind. On network volumes, the small-file test uses fewer files, because a server can take 100 ms for each.
+The tests bypass the system cache, include the final flush in sequential write times and use random data, so neither caching nor compression inflates the results. Small-file tests follow the same steps as the copy engine, which makes their per-file cost usable for estimates. Test files go to a hidden folder on the disk, or to the user's Caches folder for the startup disk, and are removed afterwards. The next benchmark removes what a crash left behind, once nothing has written to it for an hour, so that it never takes the files of a benchmark that still runs elsewhere. On network volumes, the small-file test uses fewer files, because a server can take 100 ms for each.
 
 ## Finder requests
 
-The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy. A program that runs as the user can write the pasteboard and thereby request a copy, as it could copy files by itself. The request is not a privilege boundary.
+The extension puts a request on a named pasteboard and opens `diskeed://run` with a token. The app accepts it once, within 120 seconds, if the token matches and all paths are absolute. A request that is older is removed from the pasteboard. A web page can open the URL but cannot write the pasteboard, so it cannot start a copy. A program that runs as the user can write the pasteboard and thereby request a copy, as it could copy files by itself. The request is not a privilege boundary.
 
 The extension is sandboxed and neither reads file contents nor writes files. It lists volumes from cached mount information, so a disconnected network volume does not block the menu. Finder shows the menu only below the folders that the extension registers, and the root folder does not include other volumes. The extension therefore registers the root folder and every mounted volume, and again whenever a volume is mounted or ejected. Finder draws the icon of the app on each registered volume in its sidebar, except on the startup disk. The app therefore names the symbol `externaldrive` as `CFBundleSymbolName`, which Finder draws instead, so that disks keep the look of a disk.
 
@@ -162,7 +162,7 @@ Settings are in `UserDefaults`. Everything else is in `~/Library/Application Sup
 | `benchmarks.json` | The last 200 benchmarks |
 | `finder-copies.json` | The last 50 Finder copies, with file names and paths |
 | `breakdowns.json` | Content types per disk |
-| `scans/*.scan` | Saved scans, in a binary format with a version mark. A damaged one or one of another version is ignored, and the folder is scanned again |
+| `scans/*.scan` | Saved scans, in a binary format with a version mark. One of another version, or one with a structure or sizes that cannot be true, is ignored, and the folder is scanned again |
 
 A damaged JSON file is kept with the extension `.damaged`, and Diskeed starts with an empty one.
 

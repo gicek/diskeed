@@ -132,12 +132,19 @@ public final class Benchmark: Sendable {
         v.isStartup ? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path : v.path
     }
 
-    /// Removes folders left by a crash. Only names in the format of this app match.
-    static func removeStale(in base: String) {
-        for n in (try? FileManager.default.contentsOfDirectory(atPath: base)) ?? [] where n.hasPrefix(folderPrefix) {
-            if UUID(uuidString: String(n.dropFirst(folderPrefix.count))) != nil {
-                try? FileManager.default.removeItem(atPath: base + "/" + n)
-            }
+    /// A folder that nothing wrote to for this long belongs to a benchmark that ended without cleaning up.
+    static let staleAge = 3600.0
+
+    /// Removes folders left by a crash. Only names in the format of this app match, and none that another benchmark,
+    /// such as one of `diskeed-cli`, may still write to.
+    static func removeStale(in base: String, now: Date = Date()) {
+        let fm = FileManager.default
+        for n in (try? fm.contentsOfDirectory(atPath: base)) ?? [] where n.hasPrefix(folderPrefix) {
+            guard UUID(uuidString: String(n.dropFirst(folderPrefix.count))) != nil else { continue }
+            let folder = base + "/" + n
+            let items = [folder] + ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).map { folder + "/" + $0 }
+            let changed = items.compactMap { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }.max()
+            if let changed, now.timeIntervalSince(changed) >= staleAge { try? fm.removeItem(atPath: folder) }
         }
     }
 
@@ -200,13 +207,13 @@ public final class Benchmark: Sendable {
             let t = now()
             if stage == .sustained {
                 // One value per interval, as `CacheCliff` expects. A slow block that spans several intervals counts for each.
-                let intervals = Int((t - mark) / Self.sustainedInterval)
+                let intervals = Int((t - mark) / BenchmarkResult.sustainedInterval)
                 guard intervals > 0 else { continue }
                 let rate = Double(done - markBytes) / (t - mark)
                 result.withLock { $0.sustained.append(contentsOf: [Double](repeating: rate, count: intervals)) }
                 emit(stage, Double(done) / Double(total), rate)
-                mark += Double(intervals) * Self.sustainedInterval
-                markBytes += Int64(rate * Double(intervals) * Self.sustainedInterval)
+                mark += Double(intervals) * BenchmarkResult.sustainedInterval
+                markBytes += Int64(rate * Double(intervals) * BenchmarkResult.sustainedInterval)
             } else if t - mark >= 0.1 {
                 emit(stage, Double(done) / Double(total), Double(done - markBytes) / (t - mark))
                 mark = t; markBytes = done
@@ -253,7 +260,7 @@ public final class Benchmark: Sendable {
 
     /// Returns operations per second.
     private func random(_ path: String, write: Bool, threads: Int) throws -> Double {
-        let seconds = 2.0, blocks = UInt64(size / 4096)
+        let seconds = 2.0, blocks = UInt64(max(1, size / 4096))
         let fd = try openDirect(path, write ? O_WRONLY : O_RDONLY)
         defer { close(fd) }
         let ops = Locked(0), failure = Locked<Error?>(nil)
@@ -318,8 +325,6 @@ public final class Benchmark: Sendable {
         emit(.smallFiles, 1, shownRate)
     }
 
-    /// The length of one value of the sustained write, in seconds.
-    static let sustainedInterval = 0.5
     /// The part of the stage that the small files take. The medium files follow.
     private static let smallFilesShare = 0.6
 

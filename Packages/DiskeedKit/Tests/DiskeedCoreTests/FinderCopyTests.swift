@@ -96,6 +96,11 @@ final class FinderCopyTests: DiskTestCase {
         XCTAssertNil(CopyRequest.take(u, from: name), "A token works only once")
         let bad = try XCTUnwrap(CopyRequest(sources: ["relative"], destination: "/x").post(to: name))
         XCTAssertNil(CopyRequest.take(bad, from: name))
+        // A request that was not taken in time is refused, and its paths leave the pasteboard.
+        let late = try XCTUnwrap(r.post(to: name, date: Date().addingTimeInterval(-CopyRequest.lifetime - 1)))
+        XCTAssertNil(CopyRequest.take(late, from: name))
+        XCTAssertNil(NSPasteboard(name: .init(name)).pasteboardItems?.first)
+        XCTAssertNil(CopyRequest.take(URL(string: "https://run?token=x")!, from: name), "Another scheme")
         let verify = CopyRequest(.verify, sources: ["/a/Photos"])
         XCTAssertEqual(CopyRequest.take(try XCTUnwrap(verify.post(to: name)), from: name), verify)
         XCTAssertNil(verify.checksumList)

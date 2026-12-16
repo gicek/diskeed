@@ -75,15 +75,18 @@ final class BulkReader {
                 let ref = take(attrreference_t.self)
                 let dev = take(Int32.self), type = take(UInt32.self)
                 let mt = take(timespec.self), flags = take(UInt32.self), fid = take(UInt64.self)
-                // Folders come without the attributes of files.
-                let isFile = len >= Self.commonSize + Self.fileSize
+                // Folders come without the attributes of files. The length alone does not tell: a long name makes a record
+                // of a folder as long as one of a file.
+                let isFile = returned.fileattr != 0 && len >= Self.commonSize + Self.fileSize
                 let links = isFile ? take(UInt32.self) : 1, total = isFile ? take(Int64.self) : 0
                 let alloc = isFile ? take(Int64.self) : 0, data = isFile ? take(Int64.self) : 0
                 // The total includes the resource fork, but `stat` and a copy of the data do not.
                 let hasDataLength = returned.fileattr & attrgroup_t(ATTR_FILE_DATALENGTH) != 0
                 let nameStart = nameBase + Int(ref.attr_dataoffset)
                 guard nameStart >= rec, nameStart + Int(ref.attr_length) <= rec + len else { rec += len; continue }
-                let name = String(cString: nameStart.assumingMemoryBound(to: CChar.self))
+                // Up to the zero that ends the name, and never past the length that the record states.
+                let name = String(
+                    decoding: UnsafeRawBufferPointer(start: nameStart, count: Int(ref.attr_length)).prefix { $0 != 0 }, as: UTF8.self)
                 if err == 0 {
                     let kind: DirEntry.Kind =
                         type == VREG.rawValue

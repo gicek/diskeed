@@ -147,18 +147,20 @@ public final class NetworkInspector {
         guard (try? process.run()) != nil else { return nil }
         let timeout = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         let pid = process.processIdentifier
-        // Asks the tool to end, and ends it a second later if it does not.
-        let asked = Locked(false)
+        // Asks the tool to end, and ends it a second later if it does not. Never once the tool was waited for: its
+        // process ID can belong to another process by then.
+        let state = Locked((asked: false, ended: false))
         timeout.schedule(deadline: .now() + 3, repeating: 1)
         timeout.setEventHandler {
-            let again = asked.withLock { was in
-                defer { was = true }
-                return was
+            state.withLock {
+                guard !$0.ended else { return }
+                kill(pid, $0.asked ? SIGKILL : SIGTERM)
+                $0.asked = true
             }
-            kill(pid, again ? SIGKILL : SIGTERM)
         }
         timeout.resume()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        state.withLock { $0.ended = true }
         timeout.cancel()
         process.waitUntilExit()
         return process.terminationStatus == 0 ? data : nil

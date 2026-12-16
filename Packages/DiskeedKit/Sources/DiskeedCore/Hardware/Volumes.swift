@@ -162,7 +162,7 @@ public enum VolumeInspector {
                 whole = chain[..<i].last { $0.isKind(of: "IOMedia") }?.string("BSD Name")
             }
             let names = Set(chain.map(\.className))
-            let usbIDs = chain.filter { $0.isKind(of: "IOUSBHostDevice") }.map(\.id)
+            let usbIDs = chain.filter { $0.isKind(of: "IOUSBHostDevice") }.compactMap(\.id)
             // Only the name is taken from this dictionary. Nothing else in it is kept, shown or logged.
             model = chain.lazy.compactMap { $0.dict("Device Characteristics")?["Product Name"] as? String }.first?
                 .trimmingCharacters(in: .whitespaces)

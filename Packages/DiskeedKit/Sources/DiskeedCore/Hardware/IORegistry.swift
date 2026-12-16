@@ -25,7 +25,11 @@ final class RegEntry {
         return out
     }
 
-    var id: UInt64 { var v: UInt64 = 0; IORegistryEntryGetRegistryEntryID(raw, &v); return v }
+    /// Nil if the registry does not tell, so that two entries never share a made-up ID.
+    var id: UInt64? {
+        var v: UInt64 = 0
+        return IORegistryEntryGetRegistryEntryID(raw, &v) == KERN_SUCCESS ? v : nil
+    }
     lazy var className: String = IOObjectCopyClass(raw)?.takeRetainedValue() as String? ?? ""
     var name: String {
         var buf = [CChar](repeating: 0, count: 128)

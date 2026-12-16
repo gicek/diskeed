@@ -61,13 +61,14 @@ public final class ActivitySampler {
     private func counters() -> [String: Counters] {
         var out: [String: Counters] = [:], names: [UInt64: String] = [:]
         for d in RegEntry.services("IOBlockStorageDriver") {
-            let id = d.id
-            guard let s = d.dict("Statistics"),
+            guard let id = d.id, let s = d.dict("Statistics"),
                 let bsd = diskNames[id] ?? d.children.first(where: { $0.isKind(of: "IOMedia") })?.string("BSD Name")
             else { continue }
             names[id] = bsd
-            func v(_ k: String) -> UInt64 { (s[k] as? NSNumber)?.uint64Value ?? 0 }
-            out[bsd] = Counters(read: v("Bytes (Read)"), write: v("Bytes (Write)"))
+            // A driver without counters has no rate. Zero would look like a disk that does nothing.
+            guard let read = (s["Bytes (Read)"] as? NSNumber)?.uint64Value, let write = (s["Bytes (Write)"] as? NSNumber)?.uint64Value
+            else { continue }
+            out[bsd] = Counters(read: read, write: write)
         }
         // Forgets the drivers that are gone.
         diskNames = names

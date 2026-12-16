@@ -24,11 +24,16 @@ public struct CopyRequest: Codable, Equatable, Sendable {
     private struct Envelope: Codable { let token: String; let date: Date; let request: CopyRequest }
     private static let type = NSPasteboard.PasteboardType("com.gicek.diskeed.copy-request")
     public static let pasteboardName = "com.gicek.diskeed.handoff"
+    /// Seconds for which a request can be taken. Starting the app takes a few of them.
+    static let lifetime = 120.0
 
     /// Puts the request on the pasteboard and returns the URL that opens the app.
-    public func post(to name: String = pasteboardName) -> URL? {
+    public func post(to name: String = pasteboardName) -> URL? { post(to: name, date: Date()) }
+
+    /// - Parameter date: When the request was made. Tests pass an earlier time.
+    func post(to name: String, date: Date) -> URL? {
         let token = UUID().uuidString, pb = NSPasteboard(name: .init(name))
-        guard let data = try? JSONEncoder().encode(Envelope(token: token, date: Date(), request: self)) else { return nil }
+        guard let data = try? JSONEncoder().encode(Envelope(token: token, date: date, request: self)) else { return nil }
         pb.clearContents()
         guard pb.setData(data, forType: Self.type) else { return nil }
         return URL(string: "diskeed://run?token=\(token)")
@@ -39,9 +44,12 @@ public struct CopyRequest: Codable, Equatable, Sendable {
         let pb = NSPasteboard(name: .init(name))
         guard url.scheme == "diskeed", url.host() == "run",
             let token = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "token" })?.value,
-            let data = pb.data(forType: type), let e = try? JSONDecoder().decode(Envelope.self, from: data),
-            e.token == token, abs(e.date.timeIntervalSinceNow) < 120
+            let data = pb.data(forType: type), let e = try? JSONDecoder().decode(Envelope.self, from: data)
         else { return nil }
+        let isCurrent = abs(e.date.timeIntervalSinceNow) < lifetime
+        // A request that was never taken would otherwise leave its paths on the pasteboard.
+        if !isCurrent { pb.clearContents() }
+        guard isCurrent, e.token == token else { return nil }
         pb.clearContents()
         let r = e.request
         guard !r.sources.isEmpty, (r.sources + [r.destination].compactMap { $0 }).allSatisfy({ $0.hasPrefix("/") }) else { return nil }

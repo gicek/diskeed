@@ -160,7 +160,8 @@ public enum PortInspector {
     }
 
     public static func usbDevices() -> [USBDevice] {
-        RegEntry.services("IOUSBHostDevice").map { e in
+        RegEntry.services("IOUSBHostDevice").compactMap { e in
+            guard let id = e.id else { return nil }
             let chain = e.ancestry
             let path = chain.lazy.compactMap { $0.string("UsbIOPort") }.first
             let isHub = e.int("bDeviceClass") == 9
@@ -168,7 +169,7 @@ public enum PortInspector {
                 $0.isKind(of: "IOUSBHostInterface") && $0.int("bInterfaceClass") == 8
             }
             return USBDevice(
-                id: e.id,
+                id: id,
                 name: e.string("USB Product Name") ?? e.string("kUSBProductString") ?? e.name,
                 vendor: e.string("USB Vendor Name") ?? e.string("kUSBVendorString") ?? "",
                 vendorID: e.int("idVendor"), productID: e.int("idProduct"),
@@ -189,7 +190,7 @@ public enum PortInspector {
             "IOPort", "AppleHPMInterface", "AppleHPMInterfaceType10", "AppleHPMInterfaceType11",
             "AppleHPMInterfaceType12", "AppleTCControllerType10", "AppleTCControllerType11",
         ] {
-            for e in RegEntry.services(c) where e.string("PortTypeDescription") != nil { entries[e.id] = e }
+            for e in RegEntry.services(c) { if let id = e.id { entries[id] = e } }
         }
         let devices = usbDevices ?? Self.usbDevices()
 
@@ -240,9 +241,9 @@ public enum PortInspector {
             tb[s] = (max(tb[s]?.current ?? 0, cur), max(tb[s]?.max ?? 0, sup))
         }
 
-        return entries.values.map { e in
-            let type = e.string("PortTypeDescription") ?? "?"
-            let n = e.int("PortNumber") ?? 0
+        return entries.values.compactMap { e -> PortInfo? in
+            // A port without a type or a number cannot be told from the others, so it is left out.
+            guard let type = e.string("PortTypeDescription"), let n = e.int("PortNumber") else { return nil }
             let k = "Port-\(type)@\(n)"
             let active = e.strings("TransportsActive")
             let orient = e.int("PlugOrientation") ?? 0
@@ -258,6 +259,7 @@ public enum PortInspector {
                 thunderboltMaxBits: link.flatMap { $0.max > 0 ? $0.max : nil },
                 powerOptions: options[k] ?? [], activePower: winning[k],
                 liquidDetected: e.bool("LDCM_LiquidDetected"),
+                // Both counts only show when they are above zero, so a missing one says nothing.
                 overcurrentCount: e.int("Overcurrent Count") ?? 0,
                 plugCount: e.int("Plug Event Count") ?? 0,
                 restricted: e.strings("TransportsUnauthorized"),

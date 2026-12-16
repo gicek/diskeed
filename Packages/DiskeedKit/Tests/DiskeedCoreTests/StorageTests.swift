@@ -3,6 +3,26 @@ import XCTest
 @testable import DiskeedCore
 
 final class StorageTests: DiskTestCase {
+    /// Only what a benchmark left behind long ago is removed. Another benchmark may be writing to a recent folder.
+    func testRemovesOnlyOldBenchmarkFolders() throws {
+        let old = Benchmark.folderPrefix + UUID().uuidString, recent = Benchmark.folderPrefix + UUID().uuidString
+        for n in [old, recent, Benchmark.folderPrefix + "mine"] { try write("dst/\(n)/test.bin", 10) }
+        let past = Date().addingTimeInterval(-2 * Benchmark.staleAge)
+        for p in ["/dst/\(old)", "/dst/\(old)/test.bin"] { try fm.setAttributes([.modificationDate: past], ofItemAtPath: tmp + p) }
+        Benchmark.removeStale(in: tmp + "/dst")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/dst").sorted(), [Benchmark.folderPrefix + "mine", recent].sorted())
+    }
+
+    /// A long name makes the record of a folder as long as the record of a file, which has more fields.
+    func testFolderWithLongNameIsNotReadAsFile() throws {
+        let long = String(repeating: "n", count: 200)
+        try write("src/\(long)/a", 10); try write("src/file", 3000)
+        let entries = try BulkReader().list(tmp + "/src")
+        let folder = try XCTUnwrap(entries.first { $0.name == long })
+        XCTAssertEqual(folder.kind, .directory); XCTAssertEqual(folder.links, 1); XCTAssertEqual(folder.logical, 0)
+        XCTAssertEqual(entries.first { $0.name == "file" }?.logical, 3000)
+    }
+
     private func kinds(_ values: [FolderSummary.Kind: Int64]) -> [Int64] { FolderSummary.Kind.allCases.map { values[$0] ?? 0 } }
 
     func testCountsAgainAfterNotableChange() {
