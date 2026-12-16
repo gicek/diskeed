@@ -2,9 +2,12 @@ import Foundation
 
 /// Basic information about running processes.
 enum Processes {
-    static func all() -> [Int32] {
+    /// The processes of the current user, which are the only ones whose activity can be read. Asking for the others
+    /// costs more than half of the time of a pass over all processes, and is refused.
+    static func own() -> [Int32] {
         var pids = [Int32](repeating: 0, count: 8192)
-        let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.stride)))
+        let size = MemoryLayout<Int32>.stride
+        let n = Int(proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids, Int32(pids.count * size))) / size
         return pids.prefix(max(0, n)).filter { $0 > 0 }
     }
 

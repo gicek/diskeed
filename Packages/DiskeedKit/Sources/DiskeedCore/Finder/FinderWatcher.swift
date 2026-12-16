@@ -322,7 +322,7 @@ public final class FinderWatcher: @unchecked Sendable {
         guard begins else { return }
         let id = c.id, name = (c.currentFile as NSString).lastPathComponent, destination = c.destination
         hardware.async { [self] in
-            let finder = Processes.all().first { Processes.name($0) == "Finder" }
+            let finder = Processes.own().first { Processes.name($0) == "Finder" }
             let found = finder.flatMap {
                 Processes.openFiles($0).first { ($0 as NSString).lastPathComponent == name && !Self.contains(destination, $0) }
             }

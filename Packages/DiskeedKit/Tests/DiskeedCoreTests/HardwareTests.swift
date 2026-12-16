@@ -113,5 +113,8 @@ final class HardwareTests: XCTestCase {
         let helper = "/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/B"
         XCTAssertEqual(Processes.app(containing: helper), "/Applications/A.app")
         XCTAssertNil(Processes.app(containing: "/usr/bin/ditto"))
+        let own = Processes.own()
+        XCTAssertTrue(own.contains(getpid())); XCTAssertFalse(own.contains(1), "launchd belongs to the system")
+        XCTAssertEqual(Set(own).count, own.count)
     }
 }

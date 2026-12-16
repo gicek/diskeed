@@ -93,7 +93,7 @@ public final class ActivitySampler {
         let t = now(), dt = t - lastProcTime
         var current: [Int32: (read: UInt64, write: UInt64)] = [:]
         var active: [ProcessRate] = []
-        for pid in Processes.all() {
+        for pid in Processes.own() {
             var info = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &info) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
