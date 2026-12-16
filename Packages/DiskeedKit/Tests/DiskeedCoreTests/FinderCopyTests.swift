@@ -22,6 +22,36 @@ final class FinderCopyTests: DiskTestCase {
         XCTAssertNil(c.originals)
     }
 
+    func testFoldersOfNewItemsAreHandedOnOnce() {
+        var interest = FolderInterest()
+        XCTAssertEqual(
+            interest.take(["/Users/a/Downloads/new"], at: 100), ["/Users", "/Users/a", "/Users/a/Downloads", "/Users/a/Downloads/new"])
+        XCTAssertEqual(interest.take(["/Users/a/Downloads/new"], at: 101), [], "A busy folder gives no work for each of its events")
+        XCTAssertEqual(interest.take(["/Users/a/Downloads/new/sub"], at: 102), ["/Users/a/Downloads/new/sub"], "Only what is new")
+        let again = interest.take(["/Users/a/Downloads/new"], at: 100 + FolderInterest.repeatInterval)
+        XCTAssertEqual(again.last, "/Users/a/Downloads/new", "Again in time, which keeps the subscription")
+        interest.forget("/Users/a/Downloads/new")
+        XCTAssertEqual(interest.take(["/Users/a/Downloads/new"], at: 100 + FolderInterest.repeatInterval + 1), ["/Users/a/Downloads/new"])
+        XCTAssertEqual(interest.take(["", "/"], at: 200), [], "Nothing lies above the root")
+
+        // Shallow folders come first, and one batch of events adds a limited number.
+        var busy = FolderInterest()
+        let many = Set((0..<100).map { "/Volumes/X/deep/folder\($0)" } + ["/Volumes/X/top"])
+        let taken = busy.take(many, at: 0)
+        XCTAssertEqual(taken.count, FolderInterest.foldersPerBatch + 3, "With the three folders above them")
+        XCTAssertEqual(Array(taken.prefix(3)), ["/Volumes", "/Volumes/X", "/Volumes/X/top"])
+    }
+
+    func testFolderAndSidecarOfAPath() {
+        func split(_ p: String) -> String { String(FolderInterest.split(p).folder) }
+        XCTAssertEqual(split("/a/b/c.txt"), "/a/b"); XCTAssertEqual(split("/a"), "/");
+        XCTAssertEqual(split("/a/\u{6587}\u{4EF6}/\u{E9}.txt"), "/a/\u{6587}\u{4EF6}")
+        XCTAssertEqual(split("name"), "")
+        XCTAssertTrue(FolderInterest.split("/a/._c.txt").isSidecar); XCTAssertFalse(FolderInterest.split("/a/.hidden").isSidecar)
+        XCTAssertFalse(FolderInterest.split("/._a/c.txt").isSidecar, "Only the name of the item counts")
+        XCTAssertEqual(FolderInterest.parent("/a/b"), "/a")
+    }
+
     func testOnlyCopiesThatTakeTimeAreRecorded() {
         var c = FinderCopy(destination: "/Volumes/X")
         c.itemsTotal = 3; c.elapsed = 1.9

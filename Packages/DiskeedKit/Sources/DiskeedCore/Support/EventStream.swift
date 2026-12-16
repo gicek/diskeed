@@ -29,14 +29,16 @@ final class EventStream {
             release: { if let p = $0 { Unmanaged<Handler>.fromOpaque(p).release() } }, copyDescription: nil)
         let callback: FSEventStreamCallback = { _, info, count, paths, flags, ids in
             guard let info else { return }
-            let paths = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
+            // As C strings, which become strings of Swift. Those of Core Foundation would be read through Objective-C
+            // character by character in every comparison.
+            let paths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
             Unmanaged<Handler>.fromOpaque(info).takeUnretainedValue()
-                .body(zip(paths, 0..<count).map { Event(path: $0, flags: flags[$1], id: ids[$1]) })
+                .body((0..<count).map { Event(path: String(cString: paths[$0]), flags: flags[$0], id: ids[$0]) })
         }
         guard
             let stream = FSEventStreamCreate(
                 nil, callback, &context, paths as CFArray, since, latency,
-                FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | flags))
+                FSEventStreamCreateFlags(flags))
         else { return nil }
         self.stream = stream
         self.queue = queue

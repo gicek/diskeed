@@ -50,7 +50,11 @@ public final class FinderWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "diskeed.finder", qos: .utility)
     private var stream: EventStream?
     private var roots: [String] = []
+    /// The items of the last seconds, which tell what a copy wrote before it was noticed. Only used on `queue`.
     private var recent: [(time: Double, path: String, isDirectory: Bool)] = []
+    private static let recentSeconds = 5.0, recentLimit = 8000
+    /// Only used on `queue`.
+    private var interest = FolderInterest()
     private var tracked: [String: CopiedFiles] = [:]
     private let sizes = Locked<[String: CopiedFiles.Snapshot]>([:])
 
@@ -88,28 +92,32 @@ public final class FinderWatcher: @unchecked Sendable {
 
     private func received(_ events: [EventStream.Event]) {
         let t = now()
-        var folders = Set<String>()
+        var folders = Set<String>(), last: Substring?
         for e in events {
             let created = e.has(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed)
             guard created || e.has(kFSEventStreamEventFlagItemModified),
-                e.has(kFSEventStreamEventFlagItemIsDir | kFSEventStreamEventFlagItemIsFile | kFSEventStreamEventFlagItemIsSymlink),
-                !(e.path as NSString).lastPathComponent.hasPrefix("._")
+                e.has(kFSEventStreamEventFlagItemIsDir | kFSEventStreamEventFlagItemIsFile | kFSEventStreamEventFlagItemIsSymlink)
             else { continue }
+            let item = FolderInterest.split(e.path)
+            guard !item.isSidecar else { continue }
             let isDirectory = e.has(kFSEventStreamEventFlagItemIsDir)
             recent.append((t, e.path, isDirectory))
             for (root, files) in tracked where Self.contains(root, e.path) { files.add(e.path, isDirectory: isDirectory) }
-            if created { folders.insert((e.path as NSString).deletingLastPathComponent) }
+            // The events of one folder mostly follow each other, and the folder is needed once.
+            if created, last.map({ !$0.utf8.elementsEqual(item.folder.utf8) }) ?? true {
+                folders.insert(String(item.folder)); last = item.folder
+            }
         }
-        publishSizes()
-        if recent.count > 8000 || (recent.first?.time ?? t) < t - 5 { recent = Array(recent.filter { $0.time >= t - 5 }.suffix(8000)) }
-        // Include parent folders, to find the copied item when joining midway. Shallow folders come first.
-        var wanted = Set<String>()
-        for f in folders.sorted(by: { $0.utf8.count < $1.utf8.count }).prefix(24) {
-            var d = f
-            while d.count > 1, wanted.insert(d).inserted { d = (d as NSString).deletingLastPathComponent }
+        if !tracked.isEmpty { publishSizes() }
+        // In the order of time, so what is too old is at the front.
+        if let first = recent.first, first.time < t - Self.recentSeconds || recent.count > Self.recentLimit {
+            let fresh = recent.firstIndex { $0.time >= t - Self.recentSeconds } ?? recent.count
+            recent.removeFirst(max(fresh, recent.count - Self.recentLimit))
         }
-        guard !wanted.isEmpty else { return }
-        let list = wanted.sorted { $0.utf8.count < $1.utf8.count }.prefix(32)
+        // With the folders above, to find the copied item when joining midway. Nothing is left to do for a folder that
+        // was handed on a moment ago, which is the rule while something else than Finder writes files.
+        let list = interest.take(folders, at: t)
+        guard !list.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let roots = self.roots
@@ -132,7 +140,9 @@ public final class FinderWatcher: @unchecked Sendable {
         subscriptions[path] = (token, now())
     }
     private func unsubscribe(_ path: String) {
-        if let s = subscriptions.removeValue(forKey: path) { Progress.removeSubscriber(s.token) }
+        guard let s = subscriptions.removeValue(forKey: path) else { return }
+        Progress.removeSubscriber(s.token)
+        queue.async { [self] in interest.forget(path) }
     }
     /// Keeps folders with a running copy, which would otherwise stop reporting.
     private func trimSubscriptions() {

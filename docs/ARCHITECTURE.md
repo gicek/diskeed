@@ -81,7 +81,7 @@ A finding states what a change would gain where numbers exist. A benchmark recor
 
 ## Finder copies
 
-Finder publishes a `Progress` for each item it copies, visible only to subscribers of that item or its parent folder. `FinderWatcher` therefore uses FSEvents to learn where files appear in the home folder, `/Users/Shared`, `/Applications` and writable volumes, and subscribes there. Busy folders in `~/Library` are excluded. Subscribing during a copy also works.
+Finder publishes a `Progress` for each item it copies, visible only to subscribers of that item or its parent folder. `FinderWatcher` therefore uses FSEvents to learn where files appear in the home folder, `/Users/Shared`, `/Applications` and writable volumes, and subscribes there. Busy folders in `~/Library` are excluded. `FolderInterest` hands each folder on once and again after 15 seconds, so that a folder in which something else writes files all the time, such as a build, costs nothing per event. A subscription that is not renewed ends after a minute. Subscribing during a copy also works.
 
 Finder adds 32 KB per item to its byte counts, which is subtracted. If the source is not visible, the source disk is inferred from disk reads. Copies under two seconds are not recorded.
 
