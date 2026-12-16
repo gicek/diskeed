@@ -6,7 +6,7 @@ Diskeed is a native macOS disk tool. It combines the link a disk negotiated, its
 
 ## Features
 
-- **Overview**: live throughput, capacity and link of every disk, the apps using them, and problems that need attention. A notification tells when a disk is connected slower than it could be.
+- **Overview**: live throughput, capacity and link of every disk, the apps using them, and problems that need attention. A notification tells when a disk is connected slower than it could be, and when an ejected disk can be unplugged.
 - **Finder copies**: progress, remaining time and an analysis of copies made in Finder, detected automatically.
 - **Transfers**: copy with a time estimate, live diagnosis, a queue, retry and optional SHA-256 verification.
 - **Verification**: compare an existing copy with its originals, check files against a list of SHA-256 checksums, or save such a list. It reads `shasum` lists and writes them.

@@ -36,6 +36,10 @@ struct TransferView: View {
                         if let d = t.destination {
                             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.open(d) }.help("Show in Finder")
                         }
+                        if s.phase == .finished, let disk = model.volumes.first(where: { $0.id == t.plan?.targetVolume?.id && $0.canEject })
+                        {
+                            Button("Eject", systemImage: "eject") { model.eject(disk) }.help("Eject “\(disk.name)”")
+                        }
                         if t.checksumFile != nil {
                             Button("Save Checksums…", systemImage: "square.and.arrow.down") { t.saveChecksums() }
                                 .help("Save the SHA-256 checksums of the copied files as a list")

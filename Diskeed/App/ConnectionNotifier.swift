@@ -2,7 +2,7 @@ import DiskeedCore
 import UserNotifications
 import os
 
-/// Tells with a notification when a disk is connected slower than it could be. `ConnectionNotices` decides what is
+/// Tells with a notification when a disk is connected slower than it could be, and when an ejected disk can be unplugged. `ConnectionNotices` decides what is
 /// worth telling. macOS asks for the permission with the first notification, not at launch.
 @MainActor
 final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
@@ -35,13 +35,25 @@ final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         for n in due.notices { post(n) }
     }
 
+    /// Tells that a disk which was ejected in Diskeed can be unplugged. This answers a request of the user, so it does not
+    /// depend on the setting.
+    func ejected(_ name: String) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "“\(name)” can be unplugged now")
+        content.body = String(localized: "The disk was ejected, and everything is written to it.")
+        send(content, key: "ejected|" + name)
+    }
+
     func post(_ notice: ConnectionNotices.Notice) {
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.subtitle = notice.volumeName
         content.body = notice.detail
         content.userInfo = [Self.volumeKey: notice.volumeID]
-        let key = notice.key
+        send(content, key: notice.key)
+    }
+
+    private func send(_ content: UNMutableNotificationContent, key: String) {
         Task {
             let center = UNUserNotificationCenter.current()
             do {

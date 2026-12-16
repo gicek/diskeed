@@ -6006,6 +6006,22 @@
         }
       }
     },
+    "The disk was ejected, and everything is written to it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁盘已推出，所有数据都已写入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟已退出，所有資料都已寫入。"
+          }
+        }
+      }
+    },
     "The fast cache holds about %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6917,6 +6933,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「%1$@」和另外 %2$lld 個項目"
+          }
+        }
+      }
+    },
+    "“%@” can be unplugged now" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在可以拔出“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在可以拔除「%@」"
           }
         }
       }

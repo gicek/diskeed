@@ -18,6 +18,7 @@ import SwiftUI
 /// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |
 /// | `-debugBench YES` | Benchmarks the first external disk |
 /// | `-debugVerify <original> -debugTo <folder>` | Compares an item with its copy in a folder, or checks a list of checksums |
+/// | `-debugEject <volume>` | Ejects a volume, such as a disk image, as the Eject button does |
 /// | `-debugNotice YES` | Sends the notification of a disk that dropped to USB 2.0, for the first disk |
 @MainActor
 enum DebugLaunch {
@@ -61,6 +62,9 @@ enum DebugLaunch {
                 if arguments.bool(forKey: "debugStart") { model.verify.start() }
             }
             return
+        }
+        if let path = arguments.string(forKey: "debugEject"), let disk = model.volumes.first(where: { $0.path == path }) {
+            model.eject(disk)
         }
         if arguments.bool(forKey: "debugNotice"), let disk = model.volumes.first {
             ConnectionNotifier.shared.post(

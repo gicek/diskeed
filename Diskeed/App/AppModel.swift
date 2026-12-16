@@ -272,9 +272,13 @@ final class AppModel {
 
     func eject(_ v: VolumeInfo) {
         release(v.path)
-        let url = URL(fileURLWithPath: v.path)
+        let url = URL(fileURLWithPath: v.path), name = v.name, tells = v.kind == .external
         DispatchQueue.global().async {
-            do { try NSWorkspace.shared.unmountAndEjectDevice(at: url) } catch {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+                // macOS has written everything by now. Only then is it safe to pull the cable.
+                if tells { DispatchQueue.main.async { MainActor.assumeIsolated { ConnectionNotifier.shared.ejected(name) } } }
+            } catch {
                 DispatchQueue.main.async { NSAlert(error: error).runModal() }
             }
         }

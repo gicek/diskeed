@@ -65,6 +65,8 @@ A list of checksums is a text file in the format of `shasum -a 256`, with paths 
 
 When an external disk is connected with a finding that another cable or port would fix, Diskeed sends a notification: a disk that dropped to USB 2.0, or one that was faster in an earlier benchmark over another connection. The text holds the numbers of the finding, and a click opens the page of the disk. A finding is told once for as long as it lasts, and disks that are connected when Diskeed starts are not told. macOS asks for the permission with the first notification. Settings turns the notifications off.
 
+When an external disk is ejected in Diskeed, a notification tells that it can be unplugged, once macOS has written everything and released the disk. The result of a transfer to a disk that can be ejected offers Eject.
+
 Files that macOS creates for itself, such as `.DS_Store`, are left out of copies to external disks, network volumes and disk images. The page says how many. A file of this kind that is chosen by itself is copied, and Settings turns the rule off.
 
 Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` files, which take up at least one cluster each. Diskeed creates them only for items with tags, download sources, custom icons, resource forks or similar metadata. If these files would take up at least 100 MB and 5% of the space for the content, or would no longer fit on the disk, Diskeed asks before the copy whether to leave the metadata out. The question shows the estimated space and how many items have tags, comments, custom icons or resource forks. Settings can make either answer permanent. Other disks, existing files and copies made in Finder are not affected.
