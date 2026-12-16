@@ -69,8 +69,10 @@ struct FinderCopyDetail: View {
                     }
                 }
             }
+            // The chart has its place from the start of a copy, and the findings follow it. They come and go while the copy
+            // runs, and above the chart they would move it each time.
+            if c.isActive || c.samples.count > 4 { Card { SpeedChart(samples: c.samples, estimate: nil) } }
             if !record.findings.isEmpty { FindingList(findings: record.findings) }
-            if c.samples.count > 4 { Card { SpeedChart(samples: c.samples, estimate: nil) } }
             if c.state != .stopped, c.histogram.totalCount > 1, let e = record.estimate, e.seconds > 0 {
                 Card(padding: 20) { StructureChart(histogram: c.histogram, seconds: e.bucketSeconds, predicted: true) }
             }
