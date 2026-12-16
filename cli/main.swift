@@ -224,7 +224,9 @@ struct Command {
         interrupt.resume()
         let s = engine.run()
         interrupt.cancel()
-        print("\(s.phase.title): \(Fmt.bytes(s.written)) written in \(seconds(s.copyElapsed)), average \(Fmt.rate(s.averageRate))")
+        let resumed = s.resumed > 0 ? ", \(Fmt.bytes(s.resumed)) kept from an interrupted copy" : ""
+        print(
+            "\(s.phase.title): \(Fmt.bytes(s.written)) written in \(seconds(s.copyElapsed)), average \(Fmt.rate(s.averageRate))\(resumed)")
         print(
             "  \(s.skipped) skipped, \(s.cloned) cloned, \(s.copiedOnServer) copied by the server, \(s.verified) verified, \(s.failures.count) failed, \(s.metadataWarnings) with incomplete metadata"
         )

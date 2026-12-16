@@ -51,6 +51,8 @@ public struct TransferStatus: Sendable {
     public var verifyBytes: Int64 = 0
     /// Bytes written, without skipped and cloned files.
     public var written: Int64 = 0
+    /// Bytes of large files that an interrupted copy had written and that this one kept.
+    public var resumed: Int64 = 0
     public var currentFile = ""
     public var currentSize: Int64 = 0
     public var elapsed = 0.0
@@ -72,7 +74,7 @@ public struct TransferStatus: Sendable {
 
     /// Progress by expected time. By data, it would stay near the end while a last batch of small files is copied.
     public func fraction(_ estimate: TransferEstimate?) -> Double {
-        if phase == .verifying { return written > 0 ? Double(verifyBytes) / Double(written) : 1 }
+        if phase == .verifying { return written + resumed > 0 ? min(1, Double(verifyBytes) / Double(written + resumed)) : 1 }
         if isActive, let e = estimate, e.seconds > 0 {
             return min(phase == .flushing ? 1 : 0.99, max(0, 1 - e.seconds(bytes: bytesLeft, files: filesLeft) / e.seconds))
         }

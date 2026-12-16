@@ -9,7 +9,7 @@ public struct Finding: Identifiable, Codable, Hashable, Sendable {
         case liquid, accessoryBlocked, overcurrent
         case cloned, copiedOnServer, speedNormal, speedLow, speedVeryLow, smallFiles, smallFilesNormal, finderSlow
         case sourceLimits, destinationLimits, sameDisk, cacheFull, sourceBusy, destinationBusy, hot, nearLinkLimit
-        case slowerThanBefore, linkLimits, linkHeadroom
+        case slowerThanBefore, linkLimits, linkHeadroom, resumed
     }
 
     public var id: String { title }
@@ -312,8 +312,16 @@ public enum Diagnosis {
                     ), kind: .copiedOnServer)
             ]
         }
-        guard s.written > 0, s.copyElapsed >= 1 else { return [] }
         var out: [Finding] = []
+        if s.resumed > 0 {
+            out.append(
+                Finding(
+                    .good, localized("Continued an interrupted copy"),
+                    localized(
+                        "\(Fmt.bytes(s.resumed)) of a large file were already at the destination and were not written again. The end of that part was compared with the source first."
+                    ), kind: .resumed))
+        }
+        guard s.written > 0, s.copyElapsed >= 1 else { return out }
 
         let actual = done ? s.averageRate : s.rate, expected = done ? c.estimate.expectedRate : expectedNow(c)
         if expected > 0, actual > 0, s.phase == .copying || done, s.skipped == 0 || !done {

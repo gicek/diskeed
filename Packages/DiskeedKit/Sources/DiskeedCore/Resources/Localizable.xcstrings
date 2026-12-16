@@ -83,6 +83,22 @@
         }
       }
     },
+    "%@ of a large file were already at the destination and were not written again. The end of that part was compared with the source first." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个大文件已有 %@ 在目标位置，没有重复写入。继续之前已将这部分的末尾与源文件比对。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一個大檔案已有 %@ 在目標位置，沒有重複寫入。繼續之前已將這部分的結尾與來源檔案比對。"
+          }
+        }
+      }
+    },
     "%@ typically allows about %@." : {
       "localizations" : {
         "en" : {
@@ -767,6 +783,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "經由集線器連接"
+          }
+        }
+      }
+    },
+    "Continued an interrupted copy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接着上次中断的复制继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接續上次中斷的拷貝"
           }
         }
       }

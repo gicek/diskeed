@@ -39,6 +39,8 @@ public final class CopyEngine: @unchecked Sendable {
     private let created: Locked<Set<String>>
     /// Folders that could not be created, each with a slash at the end. Their content is left out.
     private let blocked = Locked<[String]>([])
+    /// The temporary names of the large files of this plan. See `partName`.
+    private let resumable: Set<String>
     /// The paths that are being written. Two workers must not choose the same free name.
     private let inFlight = Locked<Set<String>>([])
 
@@ -59,6 +61,11 @@ public final class CopyEngine: @unchecked Sendable {
         // Verification needs the data of the source, so it has to come to this Mac anyway.
         copiesOnServer = !verify && ServerCopy.isAvailable(from: plan.sourceVolume, to: plan.targetVolume, plan.destination)
         created = Locked(resuming)
+        let network = isNetwork
+        resumable =
+            copiesOnServer || plan.mayClone
+            ? []
+            : Set(plan.files.lazy.filter { $0.kind == .file && $0.size >= Self.pooledLimit }.map { Self.partName($0, network: network) })
     }
 
     public var status: TransferStatus { state.current }
@@ -212,7 +219,8 @@ public final class CopyEngine: @unchecked Sendable {
     /// Removes what an interrupted copy left in a folder: its temporary files, and their ._ files.
     private func removeStaleParts(in folder: String) {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
-        for name in names where Self.isPart(name) {
+        // The part of a large file of this copy is not removed: the copy continues it.
+        for name in names where Self.isPart(name) && !resumable.contains(name) {
             let path = folder + "/" + name
             var st = stat()
             guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG || st.st_mode & S_IFMT == S_IFLNK,
@@ -355,7 +363,7 @@ public final class CopyEngine: @unchecked Sendable {
             reserved = path
             let ns = path as NSString
             // A temporary name of fixed length, since a long file name could exceed 255 bytes.
-            let tmp = ns.deletingLastPathComponent + "/" + Self.temporaryName(network: isNetwork)
+            var tmp = ns.deletingLastPathComponent + "/" + Self.temporaryName(network: isNetwork)
             temp = tmp
             var clone = false
             var digest: Data?
@@ -366,8 +374,14 @@ public final class CopyEngine: @unchecked Sendable {
             } else if plan.mayClone, clonefile(f.source, tmp, UInt32(CLONE_NOFOLLOW)) == 0 {
                 clone = true
             } else {
+                // A large file gets a temporary name that the next copy finds again, so that it can continue this one.
+                var part: Int32?
+                if f.size >= Self.pooledLimit, !resumable.isEmpty {
+                    let name = ns.deletingLastPathComponent + "/" + Self.partName(f, network: isNetwork)
+                    if let fd = Self.openPart(name) { part = fd; tmp = name; temp = name }
+                }
                 let st: stat
-                (st, digest) = try copyData(f, tmp, buffers, &counted)
+                (st, digest) = try copyData(f, tmp, buffers, &counted, part: part)
                 // Some servers set the modification date when a written file is closed, so restore it afterwards.
                 if isNetwork, !Self.setTimes(tmp, st) { state.withLock { $0.metadataWarnings += 1 } }
             }
@@ -411,6 +425,52 @@ public final class CopyEngine: @unchecked Sendable {
         }
     }
 
+    /// The temporary name of a large file. It follows from the item, its size and its modification time, so the next copy of
+    /// the same file finds what an interrupted one wrote, and a changed file gets another name. It has the form of
+    /// `temporaryName`, so `isPart` and the cleanup treat both alike.
+    static func partName(_ f: CopyItem, network: Bool) -> String {
+        let digest = Array(SHA256.hash(data: Data("\(f.relative)|\(f.size)|\(f.modified)".utf8)).prefix(16))
+        let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        return (network ? "" : ".") + id.uuidString + partSuffix
+    }
+
+    /// Opens or creates the part of a large file for this copy alone. Nil if another copy is writing it, or if a name is
+    /// taken by something else. The caller then uses a name of its own.
+    static func openPart(_ path: String) -> Int32? {
+        var fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK, 0o600)
+        // Not every volume has locks. Two copies of the same file into the same folder at the same time are then not told apart.
+        if fd < 0, errno == ENOTSUP || errno == EOPNOTSUPP { fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600) }
+        guard fd >= 0 else { return nil }
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { close(fd); return nil }
+        return fd
+    }
+
+    /// How much of a part is kept: whole blocks, without the last one, which may not have reached the disk. A part
+    /// below two blocks is not worth it, and one that is larger than the file belongs to something else.
+    static func resumePoint(part: Int64, size: Int64) -> Int64 {
+        let block = Int64(chunk)
+        guard part >= 2 * block, part <= size else { return 0 }
+        return (part / block - 1) * block
+    }
+
+    /// Whether the last block before `end` holds the same data in both files.
+    private static func sameBlock(_ a: Int32, _ b: Int32, before end: Int64, _ buffers: [AlignedBuffer]) -> Bool {
+        let n = chunk, offset = off_t(end) - off_t(n)
+        guard buffers.count >= 2, offset >= 0 else { return false }
+        func fill(_ fd: Int32, _ buffer: AlignedBuffer) -> Bool {
+            var done = 0
+            while done < n {
+                let r = pread(fd, buffer.ptr + done, n - done, offset + off_t(done))
+                if r < 0, errno == EINTR { continue }
+                if r <= 0 { return false }
+                done += r
+            }
+            return true
+        }
+        return fill(a, buffers[0]) && fill(b, buffers[1]) && memcmp(buffers[0].ptr, buffers[1].ptr, n) == 0
+    }
+
     /// SMB marks names that begin with a dot as hidden. Servers then refuse extended attributes, and renaming takes longer.
     static func temporaryName(network: Bool) -> String { (network ? "" : ".") + UUID().uuidString + partSuffix }
 
@@ -421,22 +481,63 @@ public final class CopyEngine: @unchecked Sendable {
     }
 
     /// Returns the state of the source, whose times the copy gets, and the SHA-256 value of the data if the copy is verified.
-    private func copyData(_ f: CopyItem, _ tmp: String, _ buffers: [AlignedBuffer], _ counted: inout Int64) throws -> (stat, Data?) {
+    ///
+    /// - Parameter part: The open temporary file of a large file, which may hold the beginning of the data already.
+    private func copyData(
+        _ f: CopyItem, _ tmp: String, _ buffers: [AlignedBuffer], _ counted: inout Int64, part: Int32? = nil
+    ) throws -> (stat, Data?) {
         let src = open(f.source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard src >= 0 else { throw POSIXFailure("The source file could not be opened") }
+        guard src >= 0 else {
+            let code = errno
+            if let part { close(part) }
+            throw POSIXFailure("The source file could not be opened", code: code)
+        }
         defer { close(src) }
-        let onServer = copiesOnServer && f.size >= Self.smallLimit && copyOnServer(f, tmp)
-        if cancelFlag.current { throw Cancelled() }
-        let dst = open(tmp, (onServer ? 0 : O_CREAT | O_EXCL) | O_WRONLY | O_CLOEXEC, 0o600)
+        let onServer = part == nil && copiesOnServer && f.size >= Self.smallLimit && copyOnServer(f, tmp)
+        if cancelFlag.current {
+            if let part { close(part) }
+            throw Cancelled()
+        }
+        let dst = part ?? open(tmp, (onServer ? 0 : O_CREAT | O_EXCL) | O_WRONLY | O_CLOEXEC, 0o600)
         guard dst >= 0 else { throw POSIXFailure("The file could not be created") }
         var isOpen = true
         defer { if isOpen { close(dst) } }
+        // What an interrupted copy wrote is kept if its end still matches the source.
+        var kept: Int64 = 0
+        if part != nil {
+            var existing = stat()
+            if fstat(dst, &existing) == 0 {
+                let point = Self.resumePoint(part: Int64(existing.st_size), size: f.size)
+                if point > 0, Self.sameBlock(src, dst, before: point, buffers) { kept = point }
+            }
+            guard ftruncate(dst, off_t(kept)) == 0, lseek(dst, off_t(kept), SEEK_SET) == off_t(kept) else {
+                throw POSIXFailure("The file could not be created")
+            }
+        }
         // Larger files bypass the cache, so that the displayed speed is the speed of the disk. On a server, every file does:
         // a failed write is then reported at once and not only after the copy.
         if f.size >= Self.smallLimit { _ = fcntl(src, F_NOCACHE, 1) }
         if f.size >= Self.smallLimit || isNetwork { _ = fcntl(dst, F_NOCACHE, 1) }
         var hasher = verify ? SHA256() : nil
         var readTime = 0.0, total: Int64 = 0
+        if kept > 0 {
+            if hasher != nil {
+                // Verification needs the checksum of the whole file, so the kept part of the source is read again.
+                var done: Int64 = 0
+                while done < kept {
+                    try gate()
+                    let n = try readUpTo(src, buffers[0].ptr, Int(min(Int64(buffers[0].size), kept - done)))
+                    guard n > 0 else { throw POSIXFailure("The source file changed while it was copied", code: EBUSY) }
+                    hasher?.update(bufferPointer: UnsafeRawBufferPointer(start: buffers[0].ptr, count: n))
+                    done += Int64(n)
+                }
+            } else {
+                guard lseek(src, off_t(kept), SEEK_SET) == off_t(kept) else { throw POSIXFailure("Reading failed") }
+            }
+            state.withLock {
+                $0.resumed += kept; $0.bytesDone += kept
+            }
+        }
         let writeTime = Locked(0.0)
         @Sendable func wrote(_ n: Int, _ t: Double) {
             writeTime.withLock { $0 += t }
@@ -507,7 +608,7 @@ public final class CopyEngine: @unchecked Sendable {
             }
             queue.withLock { $0.append((0, 0)) }
             ready.signal(); done.wait()
-            total = written.current
+            total = kept + written.current
             if let e = stop ?? failure.current { throw e }
         }
 

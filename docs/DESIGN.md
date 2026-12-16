@@ -53,7 +53,7 @@ Files with the same name are handled in one of three ways:
 | Skip all | Existing files stay as they are |
 | Overwrite | Existing files are replaced |
 
-Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
+Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. A large file that was interrupted by an unplugged disk, a lost connection or the end of the app continues where it stopped, and the result says how much was kept. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
 
 ### Verification
 

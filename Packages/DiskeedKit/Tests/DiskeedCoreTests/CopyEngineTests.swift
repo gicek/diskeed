@@ -197,6 +197,77 @@ final class CopyEngineTests: DiskTestCase {
         }
     }
 
+    /// Leaves the beginning of a large file under the name that an interrupted copy would have used.
+    private func leavePart(of rel: String, bytes: Int, damageAt: Int? = nil) throws -> String {
+        let p = plan()
+        let item = try XCTUnwrap(p.files.first { $0.relative == rel })
+        var data = try Data(contentsOf: URL(fileURLWithPath: tmp + "/" + rel)).prefix(bytes)
+        if let damageAt { data[damageAt] ^= 1 }
+        let folder = tmp + "/dst/" + (rel as NSString).deletingLastPathComponent
+        try fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let part = folder + "/" + CopyEngine.partName(item, network: false)
+        try data.write(to: URL(fileURLWithPath: part))
+        return part
+    }
+
+    func testResumePoint() {
+        let block: Int64 = 16 << 20
+        XCTAssertEqual(CopyEngine.resumePoint(part: 0, size: 100 * block), 0)
+        XCTAssertEqual(CopyEngine.resumePoint(part: 2 * block - 1, size: 100 * block), 0, "Too little to be worth it")
+        XCTAssertEqual(CopyEngine.resumePoint(part: 2 * block, size: 100 * block), block, "The last block may be incomplete")
+        XCTAssertEqual(CopyEngine.resumePoint(part: 5 * block + 7, size: 100 * block), 4 * block)
+        XCTAssertEqual(CopyEngine.resumePoint(part: 101 * block, size: 100 * block), 0, "Larger than the file")
+    }
+
+    func testContinuesAnInterruptedLargeFile() throws {
+        let size = (80 << 20) + 5, block = 16 << 20
+        try write("src/big.bin", size)
+        let part = try leavePart(of: "src/big.bin", bytes: 3 * block + 1000)
+        // Older than an hour, like a part that the cleanup would remove.
+        var old = [timeval(tv_sec: time(nil) - 7200, tv_usec: 0), timeval(tv_sec: time(nil) - 7200, tv_usec: 0)]
+        utimes(part, &old)
+        let s = CopyEngine(plan: plan(), verify: true).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, [])
+        XCTAssertEqual(s.resumed, Int64(2 * block), "Whole blocks without the last one")
+        XCTAssertEqual(s.written, Int64(size - 2 * block)); XCTAssertEqual(s.bytesDone, Int64(size)); XCTAssertEqual(s.verified, 1)
+        try assertIdentical(); assertNoParts()
+        let profile = SpeedProfile(read: 1e9, write: 1e9, createOverhead: 0, openOverhead: 0, measured: true)
+        let estimate = SpeedModel.estimate(plan().histogram, from: profile, to: profile, sameDisk: false)
+        XCTAssertTrue(Diagnosis.transfer(.init(plan: plan(), estimate: estimate, status: s)).contains { $0.kind == .resumed })
+    }
+
+    func testStartsOverWhenThePartDoesNotMatch() throws {
+        let size = 80 << 20, block = 16 << 20
+        try write("src/big.bin", size)
+        _ = try leavePart(of: "src/big.bin", bytes: 3 * block, damageAt: 2 * block - 5)
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.resumed, 0); XCTAssertEqual(s.written, Int64(size))
+        try assertIdentical(); assertNoParts()
+    }
+
+    func testChangedSourceDoesNotContinue() throws {
+        try write("src/big.bin", 80 << 20)
+        let part = try leavePart(of: "src/big.bin", bytes: 48 << 20)
+        try write("src/big.bin", 80 << 20)
+        var t = [timeval(tv_sec: 1_700_000_000, tv_usec: 0), timeval(tv_sec: 1_700_000_000, tv_usec: 0)]
+        utimes(tmp + "/src/big.bin", &t)
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.resumed, 0, "Another modification time gives another name")
+        XCTAssertTrue(fm.contentsEqual(atPath: tmp + "/src/big.bin", andPath: tmp + "/dst/src/big.bin"))
+        XCTAssertTrue(fm.fileExists(atPath: part), "Too young to be removed. The cleanup of a later copy removes it")
+    }
+
+    func testSecondCopyOfTheSameFileGetsItsOwnPart() throws {
+        try write("src/big.bin", 70 << 20)
+        let item = try XCTUnwrap(plan().files.first)
+        let path = tmp + "/dst/" + CopyEngine.partName(item, network: false)
+        let first = try XCTUnwrap(CopyEngine.openPart(path))
+        XCTAssertNil(CopyEngine.openPart(path), "Another copy is writing it")
+        XCTAssertEqual(CopyEngine(plan: plan()).run().phase, .finished)
+        close(first)
+        XCTAssertTrue(CopyEngine.isPart((path as NSString).lastPathComponent))
+    }
+
     func testRemovesOldTemporaryFiles() throws {
         try write("src/sub/a", 10)
         let old = "/dst/" + CopyEngine.temporaryName(network: false), nested = "/dst/src/sub/" + CopyEngine.temporaryName(network: true)
