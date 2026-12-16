@@ -54,6 +54,48 @@ final class SpaceScannerTests: DiskTestCase {
         XCTAssertTrue(scanner().load())
     }
 
+    /// Sizes that cannot be true must not be added up, which would end the app.
+    func testSizesOfADamagedCacheAreRejected() throws {
+        try write("src/sub/a", 10)
+        let s = scanner(), url = s.cacheURL
+        XCTAssertTrue(s.scan()); XCTAssertTrue(s.save())
+        let d = try Data(contentsOf: url), root = s.root.utf8.count
+        // The magic number, the root, the UUID of the events, the event, the time, the count, and the name and parent of the root.
+        let size = 8 + 4 + root + 4 + 36 + 8 + 8 + 4 + 4 + root + 4
+        for value in [Int64.max, -1] {
+            var damaged = d
+            withUnsafeBytes(of: value) { damaged.replaceSubrange(size..<size + 8, with: $0) }
+            try damaged.write(to: url)
+            XCTAssertFalse(scanner().load(), "\(value)")
+        }
+        try d.write(to: url)
+        XCTAssertTrue(scanner().load())
+    }
+
+    /// A file with links in three folders is counted by one of them. Whichever loses its link, another one takes over.
+    /// The folders are read again by hand, in every order: macOS does not always report the folder that changed.
+    func testHardLinkInThreeFolders() throws {
+        let folders = ["a", "b", "c"]
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            try? fm.removeItem(atPath: tmp + "/src"); try? fm.removeItem(atPath: tmp + "/caches")
+            try write("src/a/link", 3 << 20)
+            for f in folders { try write("src/\(f)/other", 1000) }
+            for f in folders.dropFirst() { link(tmp + "/src/a/link", tmp + "/src/\(f)/link") }
+            let s = scanner()
+            XCTAssertTrue(s.scan(threads: 1)); s.stopWatching()
+            let all = folders.map { s.root + "/" + $0 }
+            // Twice, so that the folders also wait in another order than the one in which they were read.
+            s.reread(all.reversed()); s.reread(all)
+            XCTAssertEqual(s.progress.allocated, du(tmp + "/src"))
+            for (n, i) in order.enumerated() {
+                try fm.removeItem(atPath: tmp + "/src/\(folders[i])/link")
+                s.reread([all[i]])
+                XCTAssertEqual(s.progress.allocated, du(tmp + "/src"), "\(order) after \(n + 1)")
+            }
+            XCTAssertLessThan(s.progress.allocated, 3 << 20)
+        }
+    }
+
     /// Waits until live updates have brought the index to the size on the disk.
     private func assertCatchesUp(_ s: SpaceScanner, _ folder: String = "", line: UInt = #line) {
         let want = du(tmp + "/src" + folder)

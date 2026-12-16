@@ -53,8 +53,8 @@ public final class SpaceScanner: @unchecked Sendable {
     private var links: [UInt64: Int32] = [:]
     /// The inodes that a directory counts, to give them up when they leave it.
     private var owned: [Int32: [UInt64]] = [:]
-    /// A directory that has a hard link but does not count it. It takes over when the counting one loses its link.
-    private var waiting: [UInt64: Int32] = [:]
+    /// The directories that have a hard link but do not count it. One of them takes over when the counting one loses its link.
+    private var waiting: [UInt64: [Int32]] = [:]
     /// Directories that have to be read again, because a hard link they hold is no longer counted elsewhere.
     private var reclaims: [Int32] = []
     private var current = ""
@@ -148,10 +148,14 @@ public final class SpaceScanner: @unchecked Sendable {
             }
             files += 1
             if e.links > 1 {
-                if let owner = links[e.fileID], owner != id, !nodes[Int(owner)].dead { waiting[e.fileID] = id; continue }
+                if let owner = links[e.fileID], owner != id, !nodes[Int(owner)].dead {
+                    if waiting[e.fileID]?.contains(id) != true { waiting[e.fileID, default: []].append(id) }
+                    continue
+                }
                 // Several hard links in one directory count once as well.
                 if seen.contains(e.fileID) { continue }
                 seen.insert(e.fileID); links[e.fileID] = id
+                if let others = waiting[e.fileID]?.filter({ $0 != id }) { waiting[e.fileID] = others.isEmpty ? nil : others }
             }
             alloc += e.allocated; logical += e.logical
             if e.allocated >= Self.bigFileLimit { bigs.append(BigFile(name: e.name, allocated: e.allocated, logical: e.logical)) }
@@ -176,16 +180,24 @@ public final class SpaceScanner: @unchecked Sendable {
             directoryCount += 1
             fresh.append((c, base + "/" + n))
         }
-        for (_, gone) in existing { remove(gone) }
+        if !existing.isEmpty {
+            // Taken out of the list in one pass. One search per folder would take long for a folder that loses thousands.
+            let gone = Set(existing.values)
+            var kept: Int32 = -1
+            for c in children(id).reversed() where !gone.contains(c) { nodes[Int(c)].next = kept; kept = c }
+            nodes[i].firstChild = kept
+            for c in gone { remove(c, unlinked: true) }
+        }
         return fresh
     }
     private var seen = Set<UInt64>()
 
-    /// A directory no longer has the hard link that it counted. Another directory that has one is read again and takes over.
+    /// A directory no longer has the hard link that it counted. The directories that wait for it are read again: the first
+    /// that still has it takes over, and the others wait again. A waiting one may have lost its link meanwhile.
     private func giveUp(_ inode: UInt64, _ id: Int32) {
         guard links[inode] == id else { return }
         links[inode] = nil
-        if let other = waiting.removeValue(forKey: inode), other != id, !nodes[Int(other)].dead { reclaims.append(other) }
+        for other in waiting.removeValue(forKey: inode) ?? [] where other != id && !nodes[Int(other)].dead { reclaims.append(other) }
     }
 
     private func children(_ id: Int32) -> [Int32] { Self.children(id, in: nodes) }
@@ -205,10 +217,12 @@ public final class SpaceScanner: @unchecked Sendable {
         }
     }
 
-    private func remove(_ id: Int32) {
+    /// - Parameter unlinked: The caller has taken the directory out of the list of its parent already.
+    private func remove(_ id: Int32, unlinked: Bool = false) {
         let n = nodes[Int(id)]
         propagate(n.parent, -n.alloc, -n.logical, -Int(n.files))
-        if nodes[Int(n.parent)].firstChild == id {
+        if unlinked {
+        } else if nodes[Int(n.parent)].firstChild == id {
             nodes[Int(n.parent)].firstChild = n.next
         } else if let before = children(n.parent).first(where: { nodes[Int($0)].next == id }) {
             nodes[Int(before)].next = n.next
@@ -323,6 +337,14 @@ public final class SpaceScanner: @unchecked Sendable {
         eventQueue.async { [self] in
             ready = true; let h = held; held = []; handle(h)
         }
+    }
+
+    /// Reads folders again, as an event for each of them does, and returns when the index has them.
+    ///
+    /// macOS can report the change of a file with several hard links under the folder of another link. The folder that
+    /// changed is then read again only with its next own event.
+    func reread(_ folders: [String]) {
+        eventQueue.sync { handle(folders.map { EventStream.Event(path: $0, flags: 0, id: 0) }) }
     }
 
     private func handle(_ events: [EventStream.Event]) {
@@ -444,8 +466,9 @@ public final class SpaceScanner: @unchecked Sendable {
             for f in b { put(f.name); put(f.allocated); put(f.logical) }
             if d.count > 1 << 18 { flush() }
         }
-        for table in [links, waiting] {
-            let live = table.filter { map[Int($0.value)] >= 0 }
+        // Pairs of an inode and a directory. An inode has one directory that counts it, and can have several that wait.
+        for table in [links.map { ($0.key, $0.value) }, waiting.flatMap { inode, ids in ids.map { (inode, $0) } }] {
+            let live = table.filter { map[Int($0.1)] >= 0 }
             put(UInt32(live.count))
             for (k, v) in live {
                 put(k); put(map[Int(v)])
@@ -476,6 +499,8 @@ public final class SpaceScanner: @unchecked Sendable {
             }
             guard get(UInt64.self, 0) == Self.magic, str() == root, str() == uuid else { return false }
             event = get(UInt64.self, 0)
+            // Not the value that stands for the present: the changes since the scan would never arrive.
+            guard event > 0, event != UInt64(kFSEventStreamEventIdSinceNow) else { return false }
             let took = get(Double.self, 0)
             let count = Int(get(UInt32.self, 0))
             var ns = ChunkedArray<Node>(), bg: [Int32: [BigFile]] = [:]
@@ -485,7 +510,9 @@ public final class SpaceScanner: @unchecked Sendable {
                 n.ownAlloc = get(Int64.self, 0); n.ownLogical = get(Int64.self, 0); n.ownFiles = get(Int32.self, 0)
                 n.denied = get(UInt8.self, 0) != 0
                 n.alloc = n.ownAlloc; n.logical = n.ownLogical; n.files = n.ownFiles
-                guard n.parent < Int32(i), (n.parent >= 0) == (i > 0) else { return false }
+                guard n.parent < Int32(i), (n.parent >= 0) == (i > 0), n.ownAlloc >= 0, n.ownLogical >= 0, n.ownFiles >= 0 else {
+                    return false
+                }
                 if n.parent >= 0 { n.next = ns[Int(n.parent)].firstChild; ns[Int(n.parent)].firstChild = Int32(i) }
                 ns.append(n)
                 let b = Int(get(UInt32.self, 0))
@@ -495,26 +522,31 @@ public final class SpaceScanner: @unchecked Sendable {
                 }
             }
             // The directories that count hard links, and those that wait for one.
-            var tables: [[UInt64: Int32]] = [[:], [:]]
+            var counting: [UInt64: Int32] = [:], others: [UInt64: [Int32]] = [:]
             for t in 0..<2 {
                 for _ in 0..<Int(get(UInt32.self, 0)) {
                     if bad { return false }
                     let k = get(UInt64.self, 0), v = get(Int32.self, 0)
                     guard v >= 0, Int(v) < ns.count else { return false }
-                    tables[t][k] = v
+                    if t == 0 { counting[k] = v } else { others[k, default: []].append(v) }
                 }
             }
             guard !bad, !ns.isEmpty, off == raw.count else { return false }
             var own: [Int32: [UInt64]] = [:]
-            for (inode, id) in tables[0] { own[id, default: []].append(inode) }
+            for (inode, id) in counting { own[id, default: []].append(inode) }
             var unreadable = ns[0].denied ? 1 : 0
             for i in stride(from: ns.count - 1, to: 0, by: -1) {
                 if ns[i].denied { unreadable += 1 }
                 let p = Int(ns[i].parent)
-                ns[p].alloc += ns[i].alloc; ns[p].logical += ns[i].logical; ns[p].files += ns[i].files
+                // Sizes that do not add up come from a damaged file.
+                let (a, tooMuch) = ns[p].alloc.addingReportingOverflow(ns[i].alloc)
+                let (l, tooLong) = ns[p].logical.addingReportingOverflow(ns[i].logical)
+                let (f, tooMany) = ns[p].files.addingReportingOverflow(ns[i].files)
+                guard !tooMuch, !tooLong, !tooMany else { return false }
+                ns[p].alloc = a; ns[p].logical = l; ns[p].files = f
             }
             lock.lock()
-            nodes = ns; big = bg; links = tables[0]; waiting = tables[1]; owned = own; reclaims = []
+            nodes = ns; big = bg; links = counting; waiting = others; owned = own; reclaims = []
             finishedIn = max(took, 0.001); isComplete = true
             directoryCount = ns.count - 1; deniedCount = unreadable
             lock.unlock()
