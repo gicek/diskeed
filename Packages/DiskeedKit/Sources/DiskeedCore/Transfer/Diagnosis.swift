@@ -505,7 +505,8 @@ public enum Diagnosis {
             estimate.flatMap { e in
                 archiveSeconds(e).map {
                     localized(
-                        "As one archive, the copy itself would take about \(Fmt.duration($0)) instead of about \(Fmt.duration(e.seconds)).")
+                        "As one archive, the copy itself would take about \(Fmt.duration(max($0, 1))) instead of about \(Fmt.duration(e.seconds))."
+                    )
                 }
             } ?? localized("Packing them into one archive first is much faster.")
         return Finding(
