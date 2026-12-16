@@ -34,7 +34,7 @@ These are medians of five runs each, in turns, on a Mac with M5 Pro and macOS 27
 
 Download [Diskeed.dmg](https://github.com/gicek/diskeed/releases/latest/download/Diskeed.dmg), open it and drag Diskeed to Applications. It requires a Mac with Apple silicon and macOS 14 or later.
 
-Diskeed updates itself. It asks before it checks for new versions, and **Settings > Updates** turns the check off.
+Diskeed updates itself. It asks before it checks for new versions, and **Settings > About** turns the check off.
 
 The interface is in English, Simplified Chinese and Traditional Chinese, and follows the system language.
 

@@ -47,7 +47,7 @@ These rules apply to everyone who changes this repository, human or agent. Scope
 - Write interface texts in English in the code: `LocalizedStringKey` in SwiftUI, `String(localized:)` elsewhere in the app, `localized` in `DiskeedCore`. Use `Text(verbatim:)` for text that needs no translation.
 - Run `make strings` after changing a text, and add both Chinese translations. Use the terms of macOS in each language.
 - Pass counts as `Int`, so that the catalog can hold singular and plural. Join texts with `Fmt.list` and `Fmt.labeled`, never with a fixed comma or colon.
-- Never save or compare a localized text. Use a stable name instead.
+- Never save or compare a localized text. Use a stable name instead. The findings of a recorded Finder copy are the one exception: they are kept as the texts that were shown.
 
 ## Interface
 

@@ -20,7 +20,7 @@ DiskeedFinderExtension ──request──▶ Diskeed        diskeed-cli
 | `DiskeedFinderExtension` | `FinderExtension/` | Builds the Finder menu and sends paths to the app |
 | `diskeed-cli` | `cli/` | Runs the core from a terminal. Bundled with the app |
 
-The project uses Swift 6 with complete concurrency checking and has no third-party dependencies. App models run on the main actor. Copying, scanning, benchmarks and hardware reads run on background threads and publish snapshots.
+The project uses Swift 6 with complete concurrency checking. Its only third-party dependency is Sparkle, for [updates](#updates). App models run on the main actor. Copying, scanning, benchmarks and hardware reads run on background threads and publish snapshots.
 
 ## Copying
 

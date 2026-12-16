@@ -55,6 +55,12 @@ Files with the same name are handled in one of three ways:
 
 Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. A large file that was interrupted by an unplugged disk, a lost connection or the end of the app continues where it stopped, and the result says how much was kept. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
 
+Files that macOS creates for itself, such as `.DS_Store`, are left out of copies to external disks, network volumes and disk images. The page says how many. A file of this kind that is chosen by itself is copied, and Settings turns the rule off.
+
+Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` files, which take up at least one cluster each. Diskeed creates them only for items with tags, download sources, custom icons, resource forks or similar metadata. If these files would take up at least 100 MB and 5% of the space for the content, or would no longer fit on the disk, Diskeed asks before the copy whether to leave the metadata out. The question shows the estimated space and how many items have tags, comments, custom icons or resource forks. Settings can make either answer permanent. Other disks, existing files and copies made in Finder are not affected.
+
+Before a copy to an external disk with exFAT or FAT, Diskeed states what the format costs for these files compared with APFS: the space that the clusters and `._` files take up, and the time to create the files, from the benchmark of the disk or labeled as typical. It says so only from 100 MB and 5% of the data, or from 30 seconds. Diskeed does not format disks. The text names what a change of the format means: the disk is erased, and Windows cannot read APFS.
+
 ### Verification
 
 The Verify tab compares originals with the copies of the same names in a folder, such as the destination of a transfer. It reads both sides completely, compares SHA-256 checksums, and changes nothing. The result names every file that differs, is missing or cannot be read, with the sizes where they differ. Files that only the folder of the copies holds are not looked at, and files that a transfer leaves out, such as `.DS_Store`, are not missing. A finished transfer without verification offers this comparison, unless files of the same name existed, since the copies may then have other names. A finished copy in the history of Finder copies offers it in its context menu, with the originals filled in where Finder showed them.
@@ -67,12 +73,6 @@ When an external disk is connected with a finding that another cable or port wou
 
 When an external disk is ejected in Diskeed, a notification tells that it can be unplugged, once macOS has written everything and released the disk. The result of a transfer to a disk that can be ejected offers Eject.
 
-Files that macOS creates for itself, such as `.DS_Store`, are left out of copies to external disks, network volumes and disk images. The page says how many. A file of this kind that is chosen by itself is copied, and Settings turns the rule off.
-
-Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` files, which take up at least one cluster each. Diskeed creates them only for items with tags, download sources, custom icons, resource forks or similar metadata. If these files would take up at least 100 MB and 5% of the space for the content, or would no longer fit on the disk, Diskeed asks before the copy whether to leave the metadata out. The question shows the estimated space and how many items have tags, comments, custom icons or resource forks. Settings can make either answer permanent. Other disks, existing files and copies made in Finder are not affected.
-
-Before a copy to an external disk with exFAT or FAT, Diskeed states what the format costs for these files compared with APFS: the space that the clusters and `._` files take up, and the time to create the files, from the benchmark of the disk or labeled as typical. It says so only from 100 MB and 5% of the data, or from 30 seconds. Diskeed does not format disks. The text names what a change of the format means: the disk is erased, and Windows cannot read APFS.
-
 ### Storage bar
 
 Used space is divided by content type, largest first. Types below 1% join Other. Space that cannot be read counts as System on the startup disk and as Other elsewhere, so the segments always add up to the used space.
@@ -84,9 +84,9 @@ One **Use Diskeed** submenu in the context menu:
 | Command | Available for |
 |---|---|
 | View Info | Files, folders and disks. Opens a small panel with size, content types, largest items and copy estimates |
-| Copy to *disk* | Files, for each writable volume in `/Volumes` |
-| Copy to… | Files |
-| Paste Here | Folders, when files are on the pasteboard |
+| Copy to *disk* | Files and folders, for each writable volume in `/Volumes` that does not hold them already |
+| Copy to… | Files and folders |
+| Paste Here, Paste into *folder* | The folder of the window or a single selected folder, when files are on the pasteboard |
 | Verify a Copy… | Files and folders. Asks for the folder that holds their copies and compares them |
 | Check the Checksums | A single `.sha256` file. Checks the files beside it against the list |
 | Benchmark | Writable volumes in `/Volumes` |
@@ -101,7 +101,7 @@ With the item on, closing the main window keeps Diskeed running.
 
 ## Settings
 
-The window lists its panes on the left: General, Transfer, Finder Menu and About, which shows the version and holds the updates. It keeps one size, whatever the pane holds, and every setting explains itself in a line below its name.
+The window lists its panes on the left: General, Transfer, Finder Menu and About, which shows the version and holds the updates. It keeps one size, whatever the pane holds, and a setting whose name does not say it all explains itself in a line below.
 
 With Open at login, Diskeed starts in the menu bar without a window. It opens the main window only if the menu bar item is turned off.
 

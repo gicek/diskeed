@@ -24,18 +24,18 @@ Enter your team in the copy, which Git ignores. Without it, builds are signed ad
 | `make check` | Check the format, run the tests, build the app and check the translations |
 | `make format` | Format the code |
 | `make strings` | Build, then update the string catalogs |
-| `make release` | Build the signed app and zip |
-| `make dist` | Build the notarized DMG, the zip and the appcast |
+| `make release` | Check, then build the signed app and zip |
+| `make dist` | Check, then build the notarized DMG, the zip and the appcast |
 | `make fresh` | Erase settings, history and permissions, then start the debug app |
 | `make clean` | Remove all build output |
 
-`make help` lists the rest. Output goes to `build/debug` and `build/release`, with intermediate files in `build/intermediates` and `build/DerivedData`.
+`make help` lists the rest. Output goes to `build/debug`, `build/release` and `build/dist`. Everything else in `build/` is intermediate: `DerivedData` and `kit` of the builds and tests, `intermediates` of a release, and `packages` with the downloaded Sparkle.
 
 Use the release app to judge speed, since debug builds are not optimized. Start the app through `make`, which keeps only one copy registered with macOS. Otherwise the Finder menu may open an old build.
 
 ## Testing
 
-`make check` must pass without warnings. Unit tests cover `DiskeedCore` and work in temporary folders.
+`make check` must pass. A compiler warning fails the build. Unit tests cover `DiskeedCore` and work in temporary folders.
 
 Finder, permissions and hardware need manual checks with `make run`. Choose those that fit the change:
 
@@ -72,7 +72,7 @@ The permission prompts are in `project.yml` and `InfoPlist.xcstrings`. Change bo
 
 ## Command-line tool
 
-`diskeed-cli` is in the app bundle, at `Contents/MacOS/diskeed-cli`. Run it without arguments for its usage.
+`diskeed-cli` is in the app bundle, at `Contents/MacOS/diskeed-cli`. Run it without arguments for its usage. Results go to standard output and errors to standard error. A wrong command line ends with status 64, and a failure with status 1.
 
 | Command | Output |
 |---|---|
@@ -81,7 +81,7 @@ The permission prompts are in `project.yml` and `InfoPlist.xcstrings`. Change bo
 | `info`, `scan` | Size and content of files and folders |
 | `bench` | Benchmark of a disk |
 | `verify`, `checksums` | Comparison of a copy with its original or with a list of checksums, and such a list for `shasum`. `verify` ends with status 1 if anything differs |
-| `copy` | Copies files. Exits with 0 only if every file was copied |
+| `copy` | Copies files. Exits with 0 only if the copy finished and no file failed. Skipped files do not count as failed |
 
 It has the permissions of the terminal, not those of the app.
 
@@ -99,7 +99,7 @@ For every release:
 
 1. Run `make bump VERSION=x.y.z`. It sets the version, raises the build number, which Sparkle compares, and creates `docs/release-notes/x.y.z/` with a template per language.
 2. Write the release notes in every language, commit and push.
-3. Run `make dist`. It runs the tests, builds and signs the app, checks the signatures and the update key, builds the DMG, has Apple notarize it, and writes the signed appcast with all release notes to `build/dist`.
+3. Run `make dist`. It runs `make check`, builds and signs the app, checks the signatures and the update key, builds the DMG, has Apple notarize it, and writes the signed appcast with all release notes to `build/dist`.
 4. Install from the DMG on a Mac and check the manual tests that fit the changes.
 5. Run `make publish`. It refuses unless `build/dist` was built from the pushed `HEAD` with a clean tree, then creates the GitHub release `vx.y.z`. From then on, installed copies are offered the update.
 
