@@ -421,6 +421,22 @@
         }
       }
     },
+    "A faster cable or port would not make this disk faster." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换更快的数据线或接口也不会让这块硬盘更快。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換更快的連接線或連接埠也不會讓此磁碟更快。"
+          }
+        }
+      }
+    },
     "After about %@, the speed dropped from %@ to %@. Most SSDs slow down once their fast cache is full, and recover after some idle time." : {
       "localizations" : {
         "en" : {
@@ -623,6 +639,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "依實測資料推算。"
+          }
+        }
+      }
+    },
+    "Benchmark again while nothing else uses the disk. If the result stays, the disk may be too warm or worn, or its fast cache was full." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在没有其他程序使用这块硬盘时重新测速。如果结果依旧，可能是硬盘过热、老化，或高速缓存已写满。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在沒有其他程式使用此磁碟時重新測速。如果結果依舊，可能是磁碟過熱、老化，或高速快取已寫滿。"
           }
         }
       }
@@ -1067,6 +1099,66 @@
         }
       }
     },
+    "In the benchmark, it reads %@ this way." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速显示，这样连接时读取为 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測速顯示，這樣連接時讀取為 %@。"
+          }
+        }
+      }
+    },
+    "In the benchmark, this disk reaches %@, and %@ allows about %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the benchmark, this disk reaches %1$@, and %2$@ allows about %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速中这块硬盘达到 %1$@，而 %2$@ 通常约 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測速中此磁碟達到 %1$@，而 %2$@ 通常約 %3$@。"
+          }
+        }
+      }
+    },
+    "It wrote %@ on %@ and writes %@ now, %@ less." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It wrote %1$@ on %2$@ and writes %3$@ now, %4$@ less."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ 写入为 %1$@，现在为 %3$@，下降 %4$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ 寫入為 %1$@，現在為 %3$@，下降 %4$@。"
+          }
+        }
+      }
+    },
     "Less than 10% of the space is available" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1353,6 +1445,44 @@
         }
       }
     },
+    "Over a faster port or cable it could be faster, if the disk and its enclosure support that." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果硬盘和硬盘盒支持，换更快的接口或数据线可能更快。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果磁碟和外接盒支援，換更快的連接埠或連接線可能更快。"
+          }
+        }
+      }
+    },
+    "Over the same connection, this disk read %@ on %@ and reads %@ now, %@ less." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over the same connection, this disk read %1$@ on %2$@ and reads %3$@ now, %4$@ less."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同样的连接下，这块硬盘 %2$@ 读取为 %1$@，现在为 %3$@，下降 %4$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同樣的連線下，此磁碟 %2$@ 讀取為 %1$@，現在為 %3$@，下降 %4$@。"
+          }
+        }
+      }
+    },
     "Overcurrent protection was triggered" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1631,6 +1761,22 @@
         }
       }
     },
+    "Slower than in an earlier benchmark" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比以前的测速结果慢"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比先前的測速結果慢"
+          }
+        }
+      }
+    },
     "Small files" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1803,6 +1949,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連接線可能是上限"
+          }
+        }
+      }
+    },
+    "The connection is not the limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接不是瓶颈"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線不是瓶頸"
+          }
+        }
+      }
+    },
+    "The connection sets the limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接是瓶颈"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線是瓶頸"
           }
         }
       }
@@ -1991,6 +2169,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "磁碟降速到 USB 2.0"
+          }
+        }
+      }
+    },
+    "The disk is nearly full, which slows many SSDs down. Free up space and benchmark again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硬盘快满了，许多固态硬盘会因此变慢。请腾出空间后重新测速。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟快滿了，許多固態硬碟會因此變慢。請騰出空間後重新測速。"
           }
         }
       }
@@ -2547,6 +2741,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "USB 2.0 通常約 %1$@，USB 3 約 %2$@ 或更高，至少是前者的 %3$@ 倍。"
+          }
+        }
+      }
+    },
+    "USB 3 typically allows about %@ or more, which is at least %@ times as fast." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 3 typically allows about %1$@ or more, which is at least %2$@ times as fast."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 3 通常约 %1$@ 或更高，至少是现在的 %2$@ 倍。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 3 通常約 %1$@ 或更高，至少是現在的 %2$@ 倍。"
           }
         }
       }

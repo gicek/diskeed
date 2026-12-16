@@ -88,6 +88,13 @@ final class DiagnosisTests: XCTestCase {
         XCTAssertTrue(typical.detail.contains(Fmt.rate(42e6))); XCTAssertTrue(typical.detail.contains(Fmt.rate(440e6)))
         XCTAssertTrue(typical.detail.contains(Fmt.factor(440.0 / 42)))
 
+        let own = try XCTUnwrap(
+            Diagnosis.volume(slow, port: nil, history: [bench("U|USB 2.0", link: "USB 2.0", read: 20e6)]).first {
+                $0.kind == .downgradedToUSB2
+            })
+        XCTAssertTrue(own.detail.contains(Fmt.rate(20e6)), "Measured over this link"); XCTAssertTrue(own.detail.contains(Fmt.factor(22)))
+        XCTAssertFalse(own.detail.contains(Fmt.rate(42e6)))
+
         let history = [
             bench("U|USB 3.2 Gen 1", link: "USB 3.2 Gen 1", read: 300e6),
             bench("U|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: 900e6, port: "Port-USB-C@2"),
@@ -119,6 +126,41 @@ final class DiagnosisTests: XCTestCase {
         XCTAssertNil(found(gen1, [slower]), "The current link could carry this, so it is not the limit")
         let gen2 = bench("U|USB 3.2 Gen 2x2", link: "USB 3.2 Gen 2x2", read: 1300e6)
         XCTAssertNil(found(volume(link: .usb(10e9), uuid: "U"), [gen2]), "Less than half as fast again is not worth a warning")
+    }
+
+    func testSlowerThanBefore() {
+        func result(_ read: Double, _ write: Double) -> BenchmarkResult {
+            var r = bench("U|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: read)
+            r.seqWrite = write
+            return r
+        }
+        let v = volume(link: .usb(10e9), uuid: "U")
+        func found(_ history: [BenchmarkResult]) -> Finding? {
+            Diagnosis.volume(v, port: nil, history: history).first { $0.kind == .slowerThanBefore }
+        }
+        XCTAssertNil(found([result(900e6, 800e6)]), "One result has nothing to compare with")
+        XCTAssertNil(found([result(900e6, 800e6), result(700e6, 600e6)]), "Benchmarks vary")
+        let write = found([result(900e6, 800e6), result(950e6, 300e6), result(880e6, 400e6)])
+        XCTAssertEqual(write?.level, .warning)
+        XCTAssertTrue(write?.detail.contains(Fmt.rate(800e6)) ?? false, "Against the best earlier result")
+        XCTAssertTrue(write?.detail.contains(Fmt.percent(0.5)) ?? false); XCTAssertFalse(write?.detail.contains(Fmt.rate(950e6)) ?? true)
+        XCTAssertNotNil(found([result(900e6, 800e6), result(500e6, 800e6)]))
+        XCTAssertNil(found([result(400e6, 300e6), result(900e6, 800e6)]), "Faster than before")
+        var other = result(2000e6, 2000e6)
+        other.volumeKey = "U|USB 3.2 Gen 2x2"
+        XCTAssertNil(found([other, result(900e6, 800e6)]), "Another link is another condition")
+    }
+
+    func testWhetherTheConnectionLimits() {
+        func kinds(_ link: Double, _ read: Double, usb: USBDevice? = nil) -> [Finding.Kind?] {
+            let v = volume(link: .usb(link), usb: usb, uuid: "U")
+            return Diagnosis.volume(v, port: nil, history: [bench(v.profileKey, link: "", read: read)]).map(\.kind)
+        }
+        XCTAssertTrue(kinds(5e9, 420e6).contains(.linkLimits)); XCTAssertTrue(kinds(10e9, 420e6).contains(.linkHeadroom))
+        XCTAssertFalse(kinds(10e9, 800e6).contains { $0 == .linkLimits || $0 == .linkHeadroom }, "In between, nothing is certain")
+        XCTAssertEqual(kinds(480e6, 40e6, usb: device(480e6)).filter { $0 == .linkLimits }, [], "The downgrade says it already")
+        XCTAssertFalse(
+            Diagnosis.volume(volume(link: .usb(5e9), uuid: "U"), port: nil).contains { $0.kind == .linkLimits }, "Not without a benchmark")
     }
 
     func testArchiveGain() {

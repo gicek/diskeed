@@ -9,6 +9,7 @@ public struct Finding: Identifiable, Codable, Hashable, Sendable {
         case liquid, accessoryBlocked, overcurrent
         case cloned, copiedOnServer, speedNormal, speedLow, speedVeryLow, smallFiles, smallFilesNormal, finderSlow
         case sourceLimits, destinationLimits, sameDisk, cacheFull, sourceBusy, destinationBusy, hot, nearLinkLimit
+        case slowerThanBefore, linkLimits, linkHeadroom
     }
 
     public var id: String { title }
@@ -92,6 +93,14 @@ public enum Diagnosis {
             if let link = v.link, let past, past.seqRead > link.ceiling {
                 let now = current(v, link, history)
                 facts += [reached(past), now.text, localized("That was about \(Fmt.factor(past.seqRead / now.rate)) times as fast.")]
+            } else if let fast = LinkInfo.usb(5e9), let now = history.last(where: { $0.volumeKey == v.profileKey && $0.seqRead > 0 }) {
+                // Measured over this link, so the comparison starts from what the disk does now.
+                facts += [
+                    localized("In the benchmark, it reads \(Fmt.rate(now.seqRead)) this way."),
+                    localized(
+                        "USB 3 typically allows about \(Fmt.rate(fast.practical)) or more, which is at least \(Fmt.factor(fast.practical / now.seqRead)) times as fast."
+                    ),
+                ]
             } else if let slow = LinkInfo.usb(480e6), let fast = LinkInfo.usb(5e9) {
                 facts.append(
                     localized(
@@ -112,10 +121,64 @@ public enum Diagnosis {
             advice: localized("Use the port and the cable of that time again."))
     }
 
-    /// - Parameter history: Saved benchmarks. They tell what the disk reached over another link.
+    /// The latest benchmark against the best earlier one over the same link. A drop of 30% is more than benchmarks vary.
+    static func slowdown(_ v: VolumeInfo, _ history: [BenchmarkResult]) -> Finding? {
+        let mine = history.filter { $0.volumeKey == v.profileKey && $0.seqRead > 0 && $0.seqWrite > 0 }
+        guard mine.count >= 2, let now = mine.last else { return nil }
+        let earlier = mine.dropLast()
+        var facts: [String] = []
+        if let best = earlier.max(by: { $0.seqRead < $1.seqRead }), now.seqRead < best.seqRead * 0.7 {
+            facts.append(
+                localized(
+                    "Over the same connection, this disk read \(Fmt.rate(best.seqRead)) on \(Fmt.timestamp(best.date)) and reads \(Fmt.rate(now.seqRead)) now, \(Fmt.percent(1 - now.seqRead / best.seqRead)) less."
+                ))
+        }
+        if let best = earlier.max(by: { $0.seqWrite < $1.seqWrite }), now.seqWrite < best.seqWrite * 0.7 {
+            facts.append(
+                localized(
+                    "It wrote \(Fmt.rate(best.seqWrite)) on \(Fmt.timestamp(best.date)) and writes \(Fmt.rate(now.seqWrite)) now, \(Fmt.percent(1 - now.seqWrite / best.seqWrite)) less."
+                ))
+        }
+        guard !facts.isEmpty else { return nil }
+        let advice =
+            v.isNearlyFull
+            ? localized("The disk is nearly full, which slows many SSDs down. Free up space and benchmark again.")
+            : localized(
+                "Benchmark again while nothing else uses the disk. If the result stays, the disk may be too warm or worn, or its fast cache was full."
+            )
+        return Finding(.warning, localized("Slower than in an earlier benchmark"), Fmt.sentences(facts + [advice]), kind: .slowerThanBefore)
+    }
+
+    /// Whether the link or the disk sets the speed, from the latest benchmark over this link. Without one, nothing is said.
+    static func headroom(_ v: VolumeInfo, _ history: [BenchmarkResult]) -> Finding? {
+        guard v.kind != .network, let link = v.link, let now = history.last(where: { $0.volumeKey == v.profileKey }) else { return nil }
+        let top = max(now.seqRead, now.seqWrite)
+        guard top > 0, link.practical > 0 else { return nil }
+        let numbers = localized(
+            "In the benchmark, this disk reaches \(Fmt.rate(top)), and \(link.title) allows about \(Fmt.rate(link.practical)).")
+        if top >= link.practical * 0.85 {
+            return Finding(
+                .info, localized("The connection sets the limit"),
+                Fmt.sentences([
+                    numbers, localized("Over a faster port or cable it could be faster, if the disk and its enclosure support that."),
+                ]), kind: .linkLimits)
+        }
+        if top <= link.practical * 0.6 {
+            return Finding(
+                .good, localized("The connection is not the limit"),
+                Fmt.sentences([numbers, localized("A faster cable or port would not make this disk faster.")]), kind: .linkHeadroom)
+        }
+        return nil
+    }
+
+    /// - Parameter history: Saved benchmarks. They tell what the disk reached before, over this link and over others.
     public static func volume(_ v: VolumeInfo, port: PortInfo?, history: [BenchmarkResult] = []) -> [Finding] {
         var out: [Finding] = []
-        if let c = connection(v, history: history) { out.append(c.finding) }
+        let limited = connection(v, history: history)
+        if let limited { out.append(limited.finding) }
+        if let f = slowdown(v, history) { out.append(f) }
+        // A connection that is known to be slower than it could be needs no second verdict.
+        if limited == nil, let f = headroom(v, history) { out.append(f) }
         if v.protocolName == "BOT", (v.link?.bitsPerSecond ?? 0) >= 5e9 {
             out.append(
                 Finding(
