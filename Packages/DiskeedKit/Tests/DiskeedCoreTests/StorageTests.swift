@@ -17,6 +17,34 @@ final class StorageTests: DiskTestCase {
         XCTAssertFalse(s.showsKinds, "One file has one type")
     }
 
+    func testBenchmarkRefusesWhatItCannotTestAndLeavesNothing() throws {
+        try fm.createDirectory(atPath: tmp + "/disk", withIntermediateDirectories: true)
+        func volume(available: Int64, readOnly: Bool = false) -> VolumeInfo {
+            VolumeInfo(
+                path: tmp + "/disk", name: "X", kind: .external, fileSystem: FileSystem.apfs, total: 1 << 40, available: available,
+                blockSize: 4096, readOnly: readOnly, bsdName: nil, wholeDisk: nil, model: nil, protocolName: "", link: nil,
+                portKey: nil, usb: nil, viaHub: false, uuid: nil)
+        }
+        func failure(_ b: Benchmark) -> BenchmarkError? {
+            do { _ = try b.run() } catch { return error as? BenchmarkError }
+            return nil
+        }
+        if case .readOnly = failure(Benchmark(volume: volume(available: 1 << 40, readOnly: true), size: 1 << 20) { _ in }) {
+        } else {
+            XCTFail("A disk that cannot be written to")
+        }
+        // The test file, the small files and a reserve of 2 GB must fit.
+        if case .noSpace(let need) = failure(Benchmark(volume: volume(available: 2 << 30), size: 1 << 20) { _ in }) {
+            XCTAssertEqual(need, (1 << 20) + (64 << 20) + (2 << 30))
+        } else {
+            XCTFail("Too little free space")
+        }
+        let cancelled = Benchmark(volume: volume(available: 1 << 40), size: 1 << 20) { _ in }
+        cancelled.cancel()
+        if case .cancelled = failure(cancelled) {} else { XCTFail("Cancelled before the start") }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/disk"), [], "No folder of a benchmark stays")
+    }
+
     func testRemovesOnlyOldBenchmarkFolders() throws {
         let old = Benchmark.folderPrefix + UUID().uuidString, recent = Benchmark.folderPrefix + UUID().uuidString
         for n in [old, recent, Benchmark.folderPrefix + "mine"] { try write("dst/\(n)/test.bin", 10) }
