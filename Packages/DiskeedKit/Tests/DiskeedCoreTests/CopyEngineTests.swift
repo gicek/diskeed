@@ -65,6 +65,19 @@ final class CopyEngineTests: DiskTestCase {
         XCTAssertFalse(fm.fileExists(atPath: tmp + "/dst/src/big.bin")); assertNoParts()
     }
 
+    func testCancelDuringVerificationKeepsTheCopy() throws {
+        try write("src/big.bin", 400 << 20)
+        let e = CopyEngine(plan: plan(), verify: true)
+        DispatchQueue.global().async {
+            waitUntil { e.status.phase == .verifying }
+            e.cancel()
+        }
+        let s = e.run()
+        XCTAssertEqual(s.phase, .cancelled); XCTAssertEqual(s.failures, [], "A verification that did not end found nothing")
+        XCTAssertTrue(fm.contentsEqual(atPath: tmp + "/src/big.bin", andPath: tmp + "/dst/src/big.bin"), "The copy is complete")
+        assertNoParts()
+    }
+
     func testPauseStopsProgress() throws {
         try write("src/big.bin", 800 << 20)
         let e = CopyEngine(plan: plan()), done = expectation(description: "done")
