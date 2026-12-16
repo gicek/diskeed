@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateController.shared.start()
         ConnectionNotifier.shared.start()
         noteLaunchEvent(); finishedLaunching = true
-        let menuBarItem = UserDefaults.standard.object(forKey: SettingKey.menuBar) as? Bool ?? true
+        let menuBarItem = UserDefaults.standard.bool(forKey: SettingKey.menuBar)
         if LaunchPolicy.showsMainWindow(byRequest: launchedByRequest, atLogin: launchedAtLogin, menuBarItem: menuBarItem) {
             AppModel.shared.openMain?()
         }
@@ -52,26 +52,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool {
-        !(UserDefaults.standard.object(forKey: SettingKey.menuBar) as? Bool ?? true) && !AppModel.shared.transfer.isRunning
+        let m = AppModel.shared
+        return LaunchPolicy.quitsWithLastWindow(
+            menuBarItem: UserDefaults.standard.bool(forKey: SettingKey.menuBar),
+            working: m.transfer.isRunning || m.bench.isRunning || m.verify.isRunning)
     }
 
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
         let m = AppModel.shared
-        if m.transfer.isRunning || m.bench.isRunning {
+        let running: (title: String, consequence: String)? =
+            if m.transfer.isRunning {
+                (
+                    String(localized: "A transfer is still running. Quit anyway?"),
+                    String(localized: "Files that are already copied will be kept.")
+                )
+            } else if m.bench.isRunning {
+                (String(localized: "A benchmark is still running. Quit anyway?"), String(localized: "The test files will be removed."))
+            } else if m.verify.isRunning {
+                (
+                    String(localized: "A verification is still running. Quit anyway?"),
+                    String(localized: "Its result will be lost. No file was changed.")
+                )
+            } else {
+                nil
+            }
+        if let running {
             let alert = NSAlert()
-            alert.messageText =
-                m.transfer.isRunning
-                ? String(localized: "A transfer is still running. Quit anyway?")
-                : String(localized: "A benchmark is still running. Quit anyway?")
-            alert.informativeText =
-                m.transfer.isRunning
-                ? String(localized: "Files that are already copied will be kept.") : String(localized: "The test files will be removed.")
+            alert.messageText = running.title
+            alert.informativeText = running.consequence
             alert.addButton(withTitle: String(localized: "Keep Running")); alert.addButton(withTitle: String(localized: "Quit"))
             if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
-            m.transfer.cancel(); m.bench.cancel()
+            m.transfer.cancel(); m.bench.cancel(); m.verify.cancel()
             // Give the background threads time to remove their temporary files.
             Task { @MainActor in
-                for _ in 0..<100 where m.transfer.isRunning || m.bench.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                for _ in 0..<100 where m.transfer.isRunning || m.bench.isRunning || m.verify.isRunning {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 m.space.save()
                 NSApp.reply(toApplicationShouldTerminate: true)
             }

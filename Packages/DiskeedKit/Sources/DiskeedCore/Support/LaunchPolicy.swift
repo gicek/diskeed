@@ -7,4 +7,8 @@ public enum LaunchPolicy {
     public static func showsMainWindow(byRequest: Bool, atLogin: Bool, menuBarItem: Bool) -> Bool {
         !byRequest && !(atLogin && menuBarItem)
     }
+
+    /// Whether the app ends when its last window closes. With the menu bar item it stays. Without one it ends, but not
+    /// while it does work that would be lost.
+    public static func quitsWithLastWindow(menuBarItem: Bool, working: Bool) -> Bool { !menuBarItem && !working }
 }
