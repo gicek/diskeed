@@ -34,15 +34,16 @@ public enum ConnectionNotices {
         }
     }
 
-    /// - Parameter known: The keys of the previous call, or nil for the first look after launch. What is connected then is
-    ///   not news, so nothing is told.
-    /// - Returns: What to tell now, and the keys to pass to the next call.
+    /// - Parameters:
+    ///   - known: The keys of the previous call, or nil for the first look after launch.
+    ///   - told: The keys that the last run of the app saved. At the first look, a disk that is still connected in the same
+    ///     way is not told again, but one that was connected while the app did not run is.
+    /// - Returns: What to tell now, and the keys to save and to pass to the next call.
     public static func due(
-        _ volumes: [VolumeInfo], history: [BenchmarkResult], known: Set<String>?
+        _ volumes: [VolumeInfo], history: [BenchmarkResult], known: Set<String>?, told: Set<String> = []
     ) -> (notices: [Notice], known: Set<String>) {
         let all = current(volumes, history: history)
-        let keys = Set(all.map(\.key))
-        guard let known else { return ([], keys) }
-        return (all.filter { !known.contains($0.key) }, keys)
+        let before = known ?? told
+        return (all.filter { !before.contains($0.key) }, Set(all.map(\.key)))
     }
 }

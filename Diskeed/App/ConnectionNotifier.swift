@@ -10,7 +10,7 @@ final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let log = Logger(subsystem: "com.gicek.diskeed", category: "notices")
     private nonisolated static let volumeKey = "volume"
 
-    /// Nil until the first look, so that the disks that are connected at launch are not told.
+    /// Nil until the first look, which goes by what the last run saved.
     private var known: Set<String>?
     /// What the last look was based on. The diagnosis only runs again when this changes.
     private var basis: [String]?
@@ -26,11 +26,14 @@ final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
         guard now != basis else { return }
         basis = now
-        let due = ConnectionNotices.due(volumes, history: history, known: known)
+        let defaults = UserDefaults.standard
+        let told = Set(defaults.stringArray(forKey: SettingKey.toldConnections) ?? [])
+        let due = ConnectionNotices.due(volumes, history: history, known: known, told: told)
         // What no longer applies is taken back.
         let over = (known ?? []).subtracting(due.known)
         if !over.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: Array(over)) }
         known = due.known
+        if due.known != told { defaults.set(due.known.sorted(), forKey: SettingKey.toldConnections) }
         guard Self.isEnabled else { return }
         for n in due.notices { post(n) }
     }

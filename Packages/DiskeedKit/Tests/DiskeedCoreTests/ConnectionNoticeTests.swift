@@ -17,7 +17,12 @@ final class ConnectionNoticeTests: XCTestCase {
     func testToldOncePerConnection() {
         let slow = volume("/Volumes/X")
         let first = ConnectionNotices.due([slow], history: [], known: nil)
-        XCTAssertEqual(first.notices, [], "What is connected at launch is not news"); XCTAssertEqual(first.known.count, 1)
+        XCTAssertEqual(first.notices.count, 1, "Connected while the app did not run"); XCTAssertEqual(first.known.count, 1)
+        let again = ConnectionNotices.due([slow], history: [], known: nil, told: first.known)
+        XCTAssertEqual(again.notices, [], "Told in the last run and still connected"); XCTAssertEqual(again.known, first.known)
+        XCTAssertEqual(
+            ConnectionNotices.due([slow], history: [], known: [], told: first.known).notices.count, 1,
+            "Only the first look uses the saved keys")
 
         let connected = ConnectionNotices.due([slow], history: [], known: [])
         XCTAssertEqual(connected.notices.map(\.volumeID), ["/Volumes/X"])

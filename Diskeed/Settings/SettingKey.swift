@@ -14,4 +14,6 @@ enum SettingKey {
     static let spaceInspector = "spaceInspector"
     /// Without a value, a disk that is connected slower than it could be is worth a notification.
     static let connectionNotices = "connectionNotices"
+    /// The connections that were told and still exist, so that the next launch does not tell them again.
+    static let toldConnections = "toldConnections"
 }

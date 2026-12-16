@@ -63,7 +63,7 @@ A list of checksums is a text file in the format of `shasum -a 256`, with paths 
 
 ### Notifications
 
-When an external disk is connected with a finding that another cable or port would fix, Diskeed sends a notification: a disk that dropped to USB 2.0, or one that was faster in an earlier benchmark over another connection. The text holds the numbers of the finding, and a click opens the page of the disk. A finding is told once for as long as it lasts, and disks that are connected when Diskeed starts are not told. macOS asks for the permission with the first notification. Settings turns the notifications off.
+When an external disk is connected with a finding that another cable or port would fix, Diskeed sends a notification: a disk that dropped to USB 2.0, or one that was faster in an earlier benchmark over another connection. The text holds the numbers of the finding, and a click opens the page of the disk. A finding is told once for as long as it lasts. A disk that is connected when Diskeed starts is told if it was connected this way while Diskeed did not run, and not again if the last run told it already. macOS asks for the permission with the first notification. Settings turns the notifications off.
 
 When an external disk is ejected in Diskeed, a notification tells that it can be unplugged, once macOS has written everything and released the disk. The result of a transfer to a disk that can be ejected offers Eject.
 

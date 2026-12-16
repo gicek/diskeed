@@ -45,7 +45,7 @@ Finder, permissions and hardware need manual checks with `make run`. Choose thos
 - **Finder menu**: every command, with Diskeed running and not running
 - **Permissions**: Full Disk Access before and after it is granted
 - **Verification**: copies on APFS, exFAT and SMB, a changed, a missing and an unreadable file, and a list checked with `shasum -a 256 -c`
-- **Notifications**: a USB 3 disk on a USB 2.0 cable, the permission prompt, a click on the notification, and the setting turned off. `-debugNotice YES` sends a sample
+- **Notifications**: a USB 3 disk on a USB 2.0 cable, the permission prompt, a click on the notification, a launch with the disk already connected, a second launch that stays silent, and the setting turned off. `-debugNotice YES` sends a sample
 - **Eject**: while a disk is being scanned or analyzed
 - **Interface**: light and dark appearance, at the minimum window size, in all languages
 
