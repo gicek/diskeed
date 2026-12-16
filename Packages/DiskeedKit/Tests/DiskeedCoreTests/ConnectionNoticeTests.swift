@@ -3,6 +3,12 @@ import XCTest
 @testable import DiskeedCore
 
 final class ConnectionNoticeTests: XCTestCase {
+    func testOnlyDisksThatWereAttachedCanBeEjected() {
+        XCTAssertTrue(volume("/Volumes/A").canEject); XCTAssertTrue(volume("/Volumes/A", kind: .network).canEject)
+        XCTAssertTrue(volume("/Volumes/A", kind: .diskImage).canEject)
+        XCTAssertFalse(volume("/Volumes/A", kind: .internalDisk).canEject); XCTAssertFalse(volume("/", kind: .external).canEject)
+    }
+
     private func volume(_ path: String, uuid: String? = "U", kind: VolumeInfo.Kind = .external, bits: Double = 480e6) -> VolumeInfo {
         let usb = USBDevice(
             id: 1, name: "", vendor: "", vendorID: nil, productID: nil, linkBitsPerSecond: bits, usbVersion: 0x0320, locationID: 0,

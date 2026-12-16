@@ -66,7 +66,6 @@ struct VolumeIcon: View {
 }
 
 extension VolumeInfo {
-    var canEject: Bool { (kind == .external || kind == .network || kind == .diskImage) && !isStartup }
     var capacityColor: Color { isNearlyFull ? .orange : .accentColor }
 }
 

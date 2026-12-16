@@ -293,8 +293,7 @@ struct SpaceView: View {
     }
     private func gap(_ s: SpaceModel) -> Int64? {
         guard let v = model.volumes.first(where: { $0.scanRoot == s.root }) else { return nil }
-        let g = v.used - s.progress.allocated
-        return g > 1_000_000_000 ? g : nil
+        return BreakdownPolicy.uncounted(used: v.used, counted: s.progress.allocated)
     }
 }
 

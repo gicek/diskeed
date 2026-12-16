@@ -56,6 +56,12 @@ public struct FolderSummary: Sendable {
     public internal(set) var files = 0, folders = 0, denied = 0
     public internal(set) var histogram = SizeHistogram()
     public internal(set) var kinds = [Int64](repeating: 0, count: Kind.allCases.count)
+    /// The share of unknown types from which the types say nothing.
+    static let unknownShare = 0.95
+    /// Whether the types are worth showing: more than one file, and not almost all of an unknown type.
+    public var showsKinds: Bool {
+        files > 1 && allocated > 0 && Double(kinds[Kind.other.rawValue]) < Double(allocated) * Self.unknownShare
+    }
     public internal(set) var children: [Child] = []
     public internal(set) var seconds = 0.0
     public internal(set) var finished = false

@@ -4,6 +4,19 @@ import XCTest
 
 final class StorageTests: DiskTestCase {
     /// Only what a benchmark left behind long ago is removed. Another benchmark may be writing to a recent folder.
+    func testRulesOfWhatIsWorthShowing() {
+        XCTAssertNil(BreakdownPolicy.uncounted(used: 50_000_000_000, counted: 49_500_000_000))
+        XCTAssertEqual(BreakdownPolicy.uncounted(used: 50_000_000_000, counted: 40_000_000_000), 10_000_000_000)
+        XCTAssertNil(BreakdownPolicy.uncounted(used: 1, counted: 5), "A scan that found more than is used")
+        var s = FolderSummary()
+        s.files = 10; s.allocated = 1000; s.kinds[FolderSummary.Kind.image.rawValue] = 100; s.kinds[FolderSummary.Kind.other.rawValue] = 900
+        XCTAssertTrue(s.showsKinds)
+        s.kinds[FolderSummary.Kind.image.rawValue] = 10; s.kinds[FolderSummary.Kind.other.rawValue] = 990
+        XCTAssertFalse(s.showsKinds, "Almost everything is of an unknown type")
+        s.files = 1; s.kinds[FolderSummary.Kind.other.rawValue] = 0
+        XCTAssertFalse(s.showsKinds, "One file has one type")
+    }
+
     func testRemovesOnlyOldBenchmarkFolders() throws {
         let old = Benchmark.folderPrefix + UUID().uuidString, recent = Benchmark.folderPrefix + UUID().uuidString
         for n in [old, recent, Benchmark.folderPrefix + "mine"] { try write("dst/\(n)/test.bin", 10) }

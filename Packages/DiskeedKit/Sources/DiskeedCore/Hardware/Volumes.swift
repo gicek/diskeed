@@ -85,6 +85,8 @@ public struct VolumeInfo: Identifiable, Hashable, Sendable {
     public var protocolTitle: String { LinkInfo.displayName(protocolName) }
     /// A disk that can be the destination of a copy from Finder or the info panel.
     public var isCopyTarget: Bool { (kind == .external || kind == .network) && !isStartup && !readOnly }
+    /// The startup disk and built-in disks stay.
+    public var canEject: Bool { (kind == .external || kind == .network || kind == .diskImage) && !isStartup }
     public var fileSystemName: String {
         Self.networkProtocols[fileSystem]
             ?? [

@@ -30,7 +30,7 @@ struct InfoPanelView: View {
                 Text(counts(s))
                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
             }
-            if showsKinds(s) { KindBar(kinds: s.kinds) }
+            if s.showsKinds { KindBar(kinds: s.kinds) }
             if s.children.count > 1 { largest(s) }
             copyTargets(s)
             if info.created != nil || info.modified != nil || s.denied > 0 {
@@ -57,10 +57,6 @@ struct InfoPanelView: View {
         .onExitCommand(perform: close)
     }
 
-    /// The bar says nothing when almost every file is of an unknown type.
-    private func showsKinds(_ s: FolderSummary) -> Bool {
-        s.files > 1 && s.allocated > 0 && Double(s.kinds[FolderSummary.Kind.other.rawValue]) < Double(s.allocated) * 0.95
-    }
     private func date(_ d: Date) -> String { d.formatted(.dateTime.year().month().day().hour().minute()) }
     private func counts(_ s: FolderSummary) -> String {
         var parts = [String(localized: "\(s.files) files")]

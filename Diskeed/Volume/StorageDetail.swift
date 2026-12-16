@@ -32,7 +32,7 @@ struct StorageDetail: View {
                                 Button("Count Again") { b.start(volume) }.disabled(b.running == volume.id)
                             }
                             .font(.callout)
-                            if s.contains(where: { $0.kind == .sidecar && $0.bytes > 1_000_000_000 }) {
+                            if s.contains(where: { $0.kind == .sidecar && $0.bytes > BreakdownPolicy.notableSize }) {
                                 Text(
                                     "macOS creates “._” files on \(volume.fileSystemName) disks to store tags, download sources and other metadata. Many small files make them take up more space."
                                 ).font(.callout).foregroundStyle(.secondary)

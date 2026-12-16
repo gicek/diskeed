@@ -8,6 +8,13 @@ public enum BreakdownPolicy {
     public static let maximumAge: TimeInterval = 86400
     /// The used space must change by this much, or by 1% of the disk if that is more.
     public static let notableChange: Int64 = 5_000_000_000
+    /// Less space than this needs no explanation.
+    public static let notableSize: Int64 = 1_000_000_000
+
+    /// The used space that a scan did not find, such as snapshots and what needs permission. Nil if it is not worth a line.
+    public static func uncounted(used: Int64, counted: Int64) -> Int64? {
+        used - counted > notableSize ? used - counted : nil
+    }
 
     /// What is known about the last count of a disk.
     public struct Count: Sendable {
