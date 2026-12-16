@@ -41,6 +41,9 @@ final class CopyEngineTests: DiskTestCase {
             try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/données/small file.txt")), old,
             "The default policy must not overwrite")
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/données/small file 2.txt")).count, 999)
+        // What was kept under a numbered name is found again, so a repeated copy does not add a third file.
+        XCTAssertEqual(CopyEngine(plan: plan()).run().skipped, again.filesTotal)
+        XCTAssertFalse(fm.fileExists(atPath: tmp + "/dst/src/données/small file 3.txt"))
     }
 
     func testOverwriteAndSkip() throws {
@@ -257,6 +260,14 @@ final class CopyEngineTests: DiskTestCase {
         XCTAssertTrue(fm.fileExists(atPath: part), "Too young to be removed. The cleanup of a later copy removes it")
     }
 
+    func testSkippedFileLeavesNoPart() throws {
+        try write("src/big.bin", 70 << 20)
+        XCTAssertEqual(CopyEngine(plan: plan()).run().phase, .finished)
+        _ = try leavePart(of: "src/big.bin", bytes: 40 << 20)
+        let s = CopyEngine(plan: plan()).run()
+        XCTAssertEqual(s.skipped, 1); assertNoParts()
+    }
+
     func testSecondCopyOfTheSameFileGetsItsOwnPart() throws {
         try write("src/big.bin", 70 << 20)
         let item = try XCTUnwrap(plan().files.first)
@@ -281,11 +292,78 @@ final class CopyEngineTests: DiskTestCase {
         XCTAssertTrue(fm.fileExists(atPath: tmp + users), "Not a name of the engine")
     }
 
-    func testFreeNameLeavesOutTakenNames() throws {
-        try write("dst/a.txt", 1); try write("dst/a 2.txt", 1)
-        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/a.txt"), tmp + "/dst/a 3.txt")
-        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/a.txt") { $0.hasSuffix("a 3.txt") }, tmp + "/dst/a 4.txt")
-        XCTAssertEqual(CopyEngine.freeName(tmp + "/dst/folder"), tmp + "/dst/folder 2")
+    func testNumberedName() {
+        XCTAssertEqual(CopyEngine.numberedName("/dst/a.txt", 2), "/dst/a 2.txt")
+        XCTAssertEqual(CopyEngine.numberedName("/dst/folder", 3), "/dst/folder 3")
+        XCTAssertEqual(CopyEngine.nameKey("/dst/A.txt", ignoresCase: true), CopyEngine.nameKey("/dst/a.TXT", ignoresCase: true))
+        XCTAssertNotEqual(CopyEngine.nameKey("/dst/A.txt", ignoresCase: false), CopyEngine.nameKey("/dst/a.txt", ignoresCase: false))
+        XCTAssertEqual(CopyEngine.nameKey("/dst/\u{E9}", ignoresCase: false), CopyEngine.nameKey("/dst/e\u{301}", ignoresCase: false))
+    }
+
+    /// A source that tells names apart by case can hold both. On a destination that does not, neither may replace the other.
+    func testNamesThatDifferInCaseKeepBoth() throws {
+        try XCTSkipUnless(volumeIsCaseSensitive(tmp) == false)
+        try write("src/a.txt", 100)
+        for policy in ConflictPolicy.allCases {
+            try? fm.removeItem(atPath: tmp + "/dst/src")
+            var p = plan()
+            let a = try XCTUnwrap(p.files.first)
+            // The volume of the test ignores case, so both names read the same file.
+            p.files = (0..<20).map {
+                CopyItem(base: a.base, relative: $0 % 2 == 0 ? "src/a.txt" : "src/A.txt", kind: .file, size: a.size, modified: a.modified)
+            }
+            let s = CopyEngine(plan: p, policy: policy).run()
+            XCTAssertEqual(s.phase, .finished, "\(policy)"); XCTAssertEqual(s.failures, []); XCTAssertEqual(s.skipped, 0)
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/dst/src").count, 20, "\(policy)")
+            // A repeated copy finds every one of them again.
+            let again = CopyEngine(plan: p, policy: policy).run()
+            XCTAssertEqual(again.skipped, policy == .overwrite ? 0 : 20, "\(policy)")
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/dst/src").count, 20, "\(policy)")
+        }
+    }
+
+    /// The lock of a file in Finder is a flag that forbids renaming and removing.
+    func testLockedFileIsCopiedWithItsLock() throws {
+        try write("src/locked.txt", 5000); try write("src/plain.txt", 10)
+        XCTAssertEqual(chflags(tmp + "/src/locked.txt", UInt32(UF_IMMUTABLE)), 0)
+        defer { for f in ["/src", "/dst/a/src", "/dst/b/src"] { chflags(tmp + f + "/locked.txt", 0) } }
+        for (folder, clone) in [("a", false), ("b", true)] {
+            try fm.createDirectory(atPath: tmp + "/dst/" + folder, withIntermediateDirectories: true)
+            var p = CopyPlanner.plan(sources: [tmp + "/src"], destination: tmp + "/dst/" + folder, volumes: VolumeInspector.all())
+            if clone { try XCTSkipUnless(p.canClone) } else { p.targetVolume = nil }
+            let s = CopyEngine(plan: p).run()
+            XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.failures, []); XCTAssertEqual(s.metadataWarnings, 0)
+            var st = stat()
+            XCTAssertEqual(lstat(tmp + "/dst/\(folder)/src/locked.txt", &st), 0)
+            XCTAssertEqual(st.st_size, 5000); XCTAssertNotEqual(st.st_flags & UInt32(UF_IMMUTABLE), 0)
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/dst/\(folder)/src").sorted(), ["locked.txt", "plain.txt"])
+        }
+    }
+
+    func testPauseAfterCancelIsIgnored() throws {
+        try write("src/big.bin", 600 << 20)
+        let e = CopyEngine(plan: plan()), done = expectation(description: "done")
+        DispatchQueue.global().async {
+            e.run(); done.fulfill()
+        }
+        waitUntil { e.status.written > 0 }
+        e.cancel(); e.setPaused(true)
+        wait(for: [done], timeout: 30)
+        XCTAssertEqual(e.status.phase, .cancelled); XCTAssertFalse(e.status.paused)
+    }
+
+    func testVerificationTellsAnUnreadableCopyFromADifferentOne() throws {
+        try write("src/sub/a.bin", 1 << 20); try write("src/b.bin", 200 << 20)
+        let e = CopyEngine(plan: plan(), verify: true)
+        DispatchQueue.global().async { [tmp] in
+            waitUntil { FileManager.default.fileExists(atPath: tmp + "/dst/src/sub/a.bin") }
+            e.setPaused(true)
+            try? FileManager.default.removeItem(atPath: tmp + "/dst/src/sub/a.bin")
+            e.setPaused(false)
+        }
+        let s = e.run()
+        XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.verified, 1); XCTAssertEqual(s.failures.count, 1)
+        XCTAssertTrue(s.failures[0].hasPrefix("src/sub/a.bin: Reading failed"), s.failures[0])
     }
 
     /// A changed file gets a number, which must not be the name of another file of the same copy.
@@ -312,7 +390,7 @@ final class CopyEngineTests: DiskTestCase {
         }
         let s = e.run()
         XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.verified, 1)
-        XCTAssertEqual(s.failures, ["a.bin: the copy differs from the source"])
+        XCTAssertEqual(s.failures, ["src/a.bin: the copy differs from the source"])
     }
 
     func testPauseBeforeStartIsIgnored() throws {

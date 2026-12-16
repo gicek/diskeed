@@ -136,6 +136,16 @@ final class VerifierTests: DiskTestCase {
         XCTAssertEqual(none.run().phase, .finished); XCTAssertEqual(none.status.filesTotal, 0)
     }
 
+    /// The name of an item is its path in the results, so two items with one name cannot be told apart.
+    func testRefusesItemsWithTheSameName() throws {
+        try write("src/a/x.bin", 10); try write("src/b/x.bin", 10)
+        let v = Verifier(.digest([tmp + "/src/a/x.bin", tmp + "/src/b/x.bin/"]))
+        XCTAssertEqual(v.run().phase, .failed); XCTAssertNotNil(v.status.fatal)
+        let again = Verifier(.digest([tmp + "/src/a/x.bin"]))
+        again.run()
+        XCTAssertEqual(again.run().filesTotal, 1, "A second run starts over")
+    }
+
     func testNeverChangesEitherSide() throws {
         try copyTree()
         func stamps() throws -> [String: Date] {

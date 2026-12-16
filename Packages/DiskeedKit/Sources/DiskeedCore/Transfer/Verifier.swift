@@ -178,32 +178,49 @@ public final class Verifier: @unchecked Sendable {
     // MARK: Listing
 
     private func list() throws {
+        units = []
         switch job {
         case .compare(let pairs):
-            for p in pairs { try add(Self.trimmed(p.original), copy: Self.trimmed(p.copy)) }
+            try checkNames(pairs.map(\.original))
+            for p in pairs {
+                let copy = trimmedPath(p.copy)
+                try add(trimmedPath(p.original), copy: copy, listed: fileSystemName(copy) == "smbfs")
+            }
         case .digest(let paths):
-            for p in paths { try add(Self.trimmed(p), copy: nil) }
+            try checkNames(paths)
+            for p in paths { try add(trimmedPath(p), copy: nil, listed: false) }
         case .check(let file, let folder):
             let data = try Data(contentsOf: URL(fileURLWithPath: file))
             let manifest = try ChecksumManifest(text: String(decoding: data, as: UTF8.self))
+            let listed = fileSystemName(folder) == "smbfs"
             for e in manifest.entries {
                 var st = stat()
-                let path = (folder as NSString).appendingPathComponent(e.path)
+                let path = Self.form((folder as NSString).appendingPathComponent(e.path), listed: listed)
                 let size = stat(path, &st) == 0 ? Int64(st.st_size) : 0
                 units.append(Unit(name: e.path, copy: path, expected: e.digest, size: size))
             }
         }
-        // Names of items given together may repeat. A list of checksums needs each path once.
         units.sort { $0.name < $1.name }
     }
 
-    private static func trimmed(_ path: String) -> String {
-        var p = path
-        while p.count > 1, p.hasSuffix("/") { p.removeLast() }
-        return p
+    /// The name of an item is its path in the results and in a list of checksums, which needs each path once.
+    private func checkNames(_ paths: [String]) throws {
+        var names = Set<String>()
+        for path in paths {
+            let name = (trimmedPath(path) as NSString).lastPathComponent
+            if !names.insert(name).inserted { throw Failure(text: localized("Several items are named “\(name)”. Verify them separately.")) }
+        }
     }
 
-    private func add(_ original: String, copy: String?) throws {
+    private struct Failure: LocalizedError {
+        let text: String
+        var errorDescription: String? { text }
+    }
+
+    /// See `listedForm`: an SMB volume finds a copy only by the form in which it lists the name.
+    private static func form(_ path: String, listed: Bool) -> String { listed ? listedForm(path) : path }
+
+    private func add(_ original: String, copy: String?, listed: Bool) throws {
         var st = stat()
         let name = (original as NSString).lastPathComponent
         guard lstat(original, &st) == 0 else {
@@ -212,14 +229,14 @@ public final class Verifier: @unchecked Sendable {
             return
         }
         switch st.st_mode & S_IFMT {
-        case S_IFDIR: try walk(original, copy, name, BulkReader())
+        case S_IFDIR: try walk(original, copy, name, BulkReader(), listed: listed)
         case S_IFREG: units.append(Unit(name: name, original: original, copy: copy, size: Int64(st.st_size)))
         case S_IFLNK: units.append(Unit(name: name, original: original, copy: copy, isLink: true))
         default: state.withLock { $0.skipped += 1 }
         }
     }
 
-    private func walk(_ original: String, _ copy: String?, _ name: String, _ reader: BulkReader) throws {
+    private func walk(_ original: String, _ copy: String?, _ name: String, _ reader: BulkReader, listed: Bool) throws {
         try gate()
         let entries: [DirEntry]
         do { entries = try reader.list(original) } catch {
@@ -227,9 +244,9 @@ public final class Verifier: @unchecked Sendable {
             return
         }
         for e in entries {
-            let o = original + "/" + e.name, c = copy.map { $0 + "/" + e.name }, n = name + "/" + e.name
+            let o = original + "/" + e.name, c = copy.map { Self.form($0 + "/" + e.name, listed: listed) }, n = name + "/" + e.name
             switch e.kind {
-            case .directory: try walk(o, c, n, reader)
+            case .directory: try walk(o, c, n, reader, listed: listed)
             case .file: units.append(Unit(name: n, original: o, copy: c, size: e.logical))
             case .symlink: units.append(Unit(name: n, original: o, copy: c, isLink: true))
             case .other: state.withLock { $0.skipped += 1 }
@@ -296,7 +313,8 @@ public final class Verifier: @unchecked Sendable {
         }
         guard st.st_mode & S_IFMT == S_IFREG else { report(u.name, .different); return }
         if Int64(st.st_size) != u.size {
-            report(u.name, .different, localized("\(Fmt.count(Int(st.st_size))) bytes instead of \(Fmt.count(Int(u.size))) bytes"))
+            // The unit and not the word, which would need a singular for both numbers.
+            report(u.name, .different, localized("\(Fmt.count(Int(st.st_size))) B instead of \(Fmt.count(Int(u.size))) B"))
             return
         }
 
@@ -336,27 +354,16 @@ public final class Verifier: @unchecked Sendable {
     /// A transfer leaves files such as `.DS_Store` out on purpose, so they are not missing in a copy.
     private func isLeftOut(_ name: String) -> Bool { name.split(separator: "/").contains { SystemFiles.contains(String($0)) } }
 
-    private static func target(_ link: String) -> String? {
-        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
-        let n = readlink(link, &buffer, Int(PATH_MAX))
-        return n >= 0 ? String(cBuffer: buffer) : nil
-    }
+    private static func target(_ link: String) -> String? { linkTarget(link) }
 
     /// Reads past the cache, so that the result tells what the disk holds.
     private func digest(_ path: String, _ buffer: AlignedBuffer, follow: Bool, _ progress: (Int) -> Void) throws -> String {
-        let fd = open(path, O_RDONLY | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW))
-        guard fd >= 0 else { throw POSIXFailure("Reading failed") }
-        defer { close(fd) }
-        _ = fcntl(fd, F_NOCACHE, 1)
-        var h = SHA256()
-        while true {
-            try gate()
-            let n = try readUpTo(fd, buffer.ptr, buffer.size)
-            if n == 0 { break }
-            h.update(bufferPointer: UnsafeRawBufferPointer(start: buffer.ptr, count: n))
-            progress(n)
-        }
-        return Self.hex(h.finalize())
+        try gate()
+        return Self.hex(
+            try sha256(of: path, buffer, follow: follow) {
+                progress($0)
+                try gate()
+            })
     }
 
     static func hex(_ bytes: some Sequence<UInt8>) -> String {

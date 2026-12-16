@@ -17,24 +17,24 @@
         }
       }
     },
-    "%@ bytes instead of %@ bytes" : {
+    "%@ B instead of %@ B" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ bytes instead of %2$@ bytes"
+            "state" : "new",
+            "value" : "%1$@ B instead of %2$@ B"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 字节，应为 %2$@ 字节"
+            "value" : "%1$@ B，应为 %2$@ B"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 位元組，應為 %2$@ 位元組"
+            "value" : "%1$@ B，應為 %2$@ B"
           }
         }
       }
@@ -1789,6 +1789,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "循序寫入"
+          }
+        }
+      }
+    },
+    "Several items are named “%@”. Verify them separately." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个项目同名：“%@”，请分开校验。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個項目同名：「%@」，請分開驗證。"
           }
         }
       }

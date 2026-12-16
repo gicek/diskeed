@@ -49,7 +49,7 @@ Files with the same name are handled in one of three ways:
 
 | Choice | Result |
 |---|---|
-| Skip identical, keep both otherwise (default) | Identical means the same size and modification time, or the same target for a symbolic link |
+| Skip identical, keep both otherwise (default) | Identical means the same size and modification time, or the same target for a symbolic link. A file that is kept beside another gets a number, and a repeated copy finds it under that name again |
 | Skip all | Existing files stay as they are |
 | Overwrite | Existing files are replaced |
 

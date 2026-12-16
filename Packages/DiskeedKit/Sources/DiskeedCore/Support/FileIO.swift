@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A failed system call, with a description of what it was for.
@@ -67,6 +68,43 @@ func readUpTo(_ fd: Int32, _ pointer: UnsafeMutableRawPointer, _ count: Int) thr
     return offset
 }
 
+/// The SHA-256 value of a file, read past the cache, so that it tells what the disk holds. `each` gets the size of every
+/// block that was read, and ends the reading by throwing.
+func sha256(of path: String, _ buffer: AlignedBuffer, follow: Bool, each: (Int) throws -> Void) throws -> SHA256.Digest {
+    let fd = open(path, O_RDONLY | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW))
+    guard fd >= 0 else { throw POSIXFailure("Reading failed") }
+    defer { close(fd) }
+    _ = fcntl(fd, F_NOCACHE, 1)
+    var hash = SHA256()
+    while true {
+        let n = try readUpTo(fd, buffer.ptr, buffer.size)
+        if n == 0 { break }
+        hash.update(bufferPointer: UnsafeRawBufferPointer(start: buffer.ptr, count: n))
+        try each(n)
+    }
+    return hash.finalize()
+}
+
+/// The target of a symbolic link, as it is stored. Nil if the path is not a link.
+func linkTarget(_ path: String) -> String? {
+    var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+    return readlink(path, &buffer, Int(PATH_MAX)) >= 0 ? String(cBuffer: buffer) : nil
+}
+
+/// A path without slashes at its end.
+func trimmedPath(_ path: String) -> String {
+    var p = path
+    while p.count > 1, p.hasSuffix("/") { p.removeLast() }
+    return p
+}
+
+/// The type of the file system of a path, such as "apfs" or "smbfs". Nil if the path does not exist.
+func fileSystemName(_ path: String) -> String? {
+    var fs = statfs()
+    guard statfs(path, &fs) == 0 else { return nil }
+    return withUnsafeBytes(of: &fs.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+}
+
 /// What a path leads to, whatever its spelling: paths can differ in case, or lead through links to the same item.
 struct FileIdentity: Equatable {
     let device: dev_t
@@ -117,6 +155,19 @@ func supportsExtendedAttributes(_ path: String) -> Bool { volumeSupports(VOL_CAP
 
 /// Whether the volume of a path has a capability of the interface, `VOL_CAP_INT_…`. Nil if the volume cannot be asked.
 func volumeSupports(_ capability: Int32, _ path: String) -> Bool? {
+    volumeCapabilities(path).map { $0.capabilities.1 & $0.valid.1 & UInt32(bitPattern: capability) != 0 }
+}
+
+/// Whether names that differ only in case are different items on the volume of a path. Nil if the volume cannot be asked.
+func volumeIsCaseSensitive(_ path: String) -> Bool? {
+    volumeCapabilities(path).flatMap {
+        let bit = UInt32(bitPattern: VOL_CAP_FMT_CASE_SENSITIVE)
+        return $0.valid.0 & bit != 0 ? $0.capabilities.0 & bit != 0 : nil
+    }
+}
+
+/// The first group holds the capabilities of the format, the second those of the interface.
+private func volumeCapabilities(_ path: String) -> vol_capabilities_attr_t? {
     struct Reply { var length: UInt32 = 0; var capabilities = vol_capabilities_attr_t() }
     var fs = statfs(), reply = Reply(), list = attrlist()
     guard statfs(path, &fs) == 0 else { return nil }
@@ -124,6 +175,5 @@ func volumeSupports(_ capability: Int32, _ path: String) -> Bool? {
     list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
     list.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_CAPABILITIES)
     guard getattrlist(root, &list, &reply, MemoryLayout<Reply>.size, 0) == 0 else { return nil }
-    // The second group holds the capabilities of the interface.
-    return reply.capabilities.capabilities.1 & reply.capabilities.valid.1 & UInt32(bitPattern: capability) != 0
+    return reply.capabilities
 }

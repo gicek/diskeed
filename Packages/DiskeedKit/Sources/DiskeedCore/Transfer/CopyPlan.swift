@@ -136,8 +136,7 @@ public enum CopyPlanner {
             clones = sourceVolume != nil && sourceVolume?.id == p.targetVolume?.id && p.targetVolume?.fileSystem == "apfs"
             // exFAT and similar volumes store extended attributes in ._ files.
             let splitsMetadata = !["apfs", "hfs"].contains(sourceVolume?.fileSystem ?? "apfs")
-            var src = sourceVolume?.fileSystem == "smbfs" ? listedForm(s) : s
-            while src.count > 1, src.hasSuffix("/") { src.removeLast() }
+            let src = trimmedPath(sourceVolume?.fileSystem == "smbfs" ? listedForm(s) : s)
             guard let root = DirEntry.stat(src) else { p.problems.append(localized("“\(src)” was not found.")); continue }
             if !names.insert(root.name).inserted {
                 p.problems.append(localized("Several sources are named “\(root.name)”. Copy them separately."))
