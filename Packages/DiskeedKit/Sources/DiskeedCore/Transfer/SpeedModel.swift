@@ -17,6 +17,9 @@ public struct SpeedProfile: Codable, Hashable, Sendable {
         self.createOverhead = createOverhead; self.openOverhead = openOverhead; self.measured = measured
     }
 
+    /// The typical time to create a file on an external disk with APFS.
+    static let externalAPFSCreate = 0.3e-3
+
     /// Typical values for a volume that was not benchmarked.
     public static func estimated(for v: VolumeInfo) -> SpeedProfile {
         let bw: (Double, Double) =
@@ -29,7 +32,7 @@ public struct SpeedProfile: Codable, Hashable, Sendable {
             switch (v.kind, v.fileSystem) {
             case (.network, _): 8e-3
             case (_, "apfs") where v.kind == .internalDisk: 0.06e-3
-            case (_, "apfs"), (_, "hfs"): 0.3e-3
+            case (_, "apfs"), (_, "hfs"): externalAPFSCreate
             default: 2.0e-3  // External SSDs with exFAT take several milliseconds per file.
             }
         return SpeedProfile(read: bw.0, write: bw.1, createOverhead: create, openOverhead: create / 3, measured: false)

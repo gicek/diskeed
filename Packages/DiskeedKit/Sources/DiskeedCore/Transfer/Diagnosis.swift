@@ -9,7 +9,7 @@ public struct Finding: Identifiable, Codable, Hashable, Sendable {
         case liquid, accessoryBlocked, overcurrent
         case cloned, copiedOnServer, speedNormal, speedLow, speedVeryLow, smallFiles, smallFilesNormal, finderSlow
         case sourceLimits, destinationLimits, sameDisk, cacheFull, sourceBusy, destinationBusy, hot, nearLinkLimit
-        case slowerThanBefore, linkLimits, linkHeadroom, resumed
+        case slowerThanBefore, linkLimits, linkHeadroom, resumed, formatCost
     }
 
     public var id: String { title }
@@ -290,6 +290,39 @@ public enum Diagnosis {
         let files = near.reduce(0) { $0 + $1.filesPerSecond }, bytes = near.reduce(0) { $0 + $1.rate }
         guard files > 0, bytes > 0 else { return c.estimate.expectedRate }
         return c.estimate.rate(forFileSize: max(1, Int64(bytes / files)))
+    }
+
+    /// What the format of an external disk costs for the files of a plan, compared with APFS: the space that large
+    /// clusters and ._ files take up, and the time to create the files. Said only if it matters for these files.
+    ///
+    /// - Parameter target: The speeds of the destination, measured or typical.
+    public static func format(_ p: CopyPlan, target: SpeedProfile) -> Finding? {
+        guard let v = p.targetVolume, v.kind == .external, ["exfat", "msdos"].contains(v.fileSystem), !v.readOnly else { return nil }
+        let count = p.histogram.totalCount
+        guard count > 0 else { return nil }
+        // On APFS, a file wastes half a block of 4 KB on average.
+        let space = p.allocatedBytes - p.totalBytes + p.splitMetadata.bytes - Int64(count) * 2048
+        let time = Double(count) * (target.createOverhead - SpeedProfile.externalAPFSCreate)
+        let spaceMatters = space >= 100_000_000 && Double(space) >= Double(p.totalBytes) * 0.05, timeMatters = time >= 30
+        guard spaceMatters || timeMatters else { return nil }
+        var text: [String] = []
+        if spaceMatters {
+            text.append(
+                localized(
+                    "With clusters of \(Fmt.blockSize(v.blockSize)), these \(count) files take up about \(Fmt.bytes(space)) more than on APFS."
+                ))
+        }
+        if timeMatters {
+            text.append(
+                target.measured
+                    ? localized("Creating them takes about \(Fmt.duration(time)) longer than on APFS.")
+                    : localized("Creating them probably takes about \(Fmt.duration(time)) longer than on APFS, going by typical values."))
+        }
+        text.append(
+            localized(
+                "APFS avoids this on a disk that is only used with Macs. Changing the format erases the disk, and Windows cannot read APFS."
+            ))
+        return Finding(.info, localized("\(v.fileSystemName) costs space or time with these files"), Fmt.sentences(text), kind: .formatCost)
     }
 
     public static func transfer(_ c: Context) -> [Finding] {

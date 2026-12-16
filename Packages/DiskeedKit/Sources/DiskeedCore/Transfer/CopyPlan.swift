@@ -194,11 +194,6 @@ public enum CopyPlanner {
             if t.fileSystem == "msdos", p.files.contains(where: { $0.size >= 4 << 30 }) {
                 p.problems.append(localized("FAT32 does not support files of 4 GB or more."))
             }
-            let waste = p.allocatedBytes - p.totalBytes
-            if cluster >= 32768, waste > 100_000_000, Double(waste) > Double(p.totalBytes) * 0.1 {
-                p.warnings.append(
-                    localized("The destination uses clusters of \(cluster / 1024) KB. Small files take up \(Fmt.bytes(waste)) more there."))
-            }
         }
         if DirEntry.stat(p.destination)?.kind == .directory,
             !canCreateFiles(in: p.destination, network: p.targetVolume?.kind == .network && p.targetVolume?.readOnly == false)

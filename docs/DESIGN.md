@@ -71,6 +71,8 @@ Files that macOS creates for itself, such as `.DS_Store`, are left out of copies
 
 Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` files, which take up at least one cluster each. Diskeed creates them only for items with tags, download sources, custom icons, resource forks or similar metadata. If these files would take up at least 100 MB and 5% of the space for the content, or would no longer fit on the disk, Diskeed asks before the copy whether to leave the metadata out. The question shows the estimated space and how many items have tags, comments, custom icons or resource forks. Settings can make either answer permanent. Other disks, existing files and copies made in Finder are not affected.
 
+Before a copy to an external disk with exFAT or FAT, Diskeed states what the format costs for these files compared with APFS: the space that the clusters and `._` files take up, and the time to create the files, from the benchmark of the disk or labeled as typical. It says so only from 100 MB and 5% of the data, or from 30 seconds. Diskeed does not format disks. The text names what a change of the format means: the disk is erased, and Windows cannot read APFS.
+
 ### Storage bar
 
 Used space is divided by content type, largest first. Types below 1% join Other. Space that cannot be read counts as System on the startup disk and as Other elsewhere, so the segments always add up to the used space.

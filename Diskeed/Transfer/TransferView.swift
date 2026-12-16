@@ -136,6 +136,9 @@ private struct SetupView: View {
                         }
                     }
                 }
+                if let v = p.targetVolume, let f = Diagnosis.format(p, target: model.benchmarks.profile(v)) {
+                    FindingList(findings: [f])
+                }
                 if !p.canClone, let e = t.estimate, p.totalBytes > 0 {
                     PageSection("How File Sizes Affect the Speed") {
                         Card(padding: 20) { StructureChart(histogram: p.histogram, seconds: e.bucketSeconds, predicted: true) }

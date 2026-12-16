@@ -200,6 +200,7 @@ struct Command {
             sources: paths.dropLast(), destination: paths[paths.count - 1], volumes: VolumeInspector.all(),
             systemFiles: options.contains("--keep-system-files") ? .keep : .automatic)
         for w in plan.warnings { print("warning: \(w)") }
+        if let v = plan.targetVolume, let f = Diagnosis.format(plan, target: BenchmarkHistory().profile(v)) { show([f]) }
         guard plan.isReady else { fail(plan.problems.isEmpty ? "There is nothing to copy." : plan.problems.joined(separator: "\n       ")) }
         print("\(plan.files.count) files, \(Fmt.bytes(plan.totalBytes)), \(plan.conflicts) with the same name")
 

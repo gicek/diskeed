@@ -163,6 +163,32 @@ final class DiagnosisTests: XCTestCase {
             Diagnosis.volume(volume(link: .usb(5e9), uuid: "U"), port: nil).contains { $0.kind == .linkLimits }, "Not without a benchmark")
     }
 
+    func testFormatCost() {
+        func plan(files: Int, size: Int64, fileSystem: String = "exfat", kind: VolumeInfo.Kind = .external) -> CopyPlan {
+            var p = CopyPlan()
+            let cluster: Int64 = 131_072
+            for _ in 0..<files { p.histogram.add(size) }
+            p.allocatedBytes = Int64(files) * ((size + cluster - 1) / cluster * cluster)
+            p.targetVolume = VolumeInfo(
+                path: "/Volumes/X", name: "X", kind: kind, fileSystem: fileSystem, total: 1 << 40, available: 1 << 39,
+                blockSize: Int(cluster), readOnly: false, bsdName: nil, wholeDisk: nil, model: nil, protocolName: "UAS", link: nil,
+                portKey: nil, usb: nil, viaHub: false, uuid: nil)
+            return p
+        }
+        let typical = SpeedProfile(read: 4e8, write: 4e8, createOverhead: 2e-3, openOverhead: 1e-3, measured: false)
+        let small = Diagnosis.format(plan(files: 50_000, size: 10_000), target: typical)
+        XCTAssertEqual(small?.kind, .formatCost)
+        // 50,000 files waste 121,072 bytes each on exFAT and 2,048 on APFS, and take 1.7 ms longer to create.
+        XCTAssertTrue(small?.detail.contains(Fmt.bytes(50_000 * (121_072 - 2048))) ?? false)
+        XCTAssertTrue(small?.detail.contains(Fmt.duration(85)) ?? false); XCTAssertTrue(small?.title.contains("exFAT") ?? false)
+        XCTAssertNil(Diagnosis.format(plan(files: 20, size: 5_000_000_000), target: typical), "Large files lose nothing")
+        XCTAssertNil(Diagnosis.format(plan(files: 50_000, size: 10_000, fileSystem: "apfs"), target: typical))
+        XCTAssertNil(Diagnosis.format(plan(files: 50_000, size: 10_000, kind: .network), target: typical))
+        let fast = SpeedProfile(read: 4e8, write: 4e8, createOverhead: 0.3e-3, openOverhead: 1e-4, measured: true)
+        let spaceOnly = Diagnosis.format(plan(files: 50_000, size: 10_000), target: fast)
+        XCTAssertNotNil(spaceOnly); XCTAssertFalse(spaceOnly?.detail.contains(Fmt.duration(85)) ?? true)
+    }
+
     func testArchiveGain() {
         let p = SpeedProfile(read: 100e6, write: 100e6, createOverhead: 0.01, openOverhead: 0.002, measured: true)
         var small = SizeHistogram(), large = SizeHistogram()

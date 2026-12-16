@@ -39,6 +39,22 @@
         }
       }
     },
+    "%@ costs space or time with these files" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些文件在 %@ 上多占空间或多花时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些檔案在 %@ 上多佔空間或多花時間"
+          }
+        }
+      }
+    },
     "%@ of %@ are left." : {
       "localizations" : {
         "en" : {
@@ -453,6 +469,22 @@
         }
       }
     },
+    "APFS avoids this on a disk that is only used with Macs. Changing the format erases the disk, and Windows cannot read APFS." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只在 Mac 上使用的磁盘改用 APFS 可以避免这些开销。更改格式会抹掉磁盘，而且 Windows 无法读取 APFS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只在 Mac 上使用的磁碟改用 APFS 可以避免這些開銷。更改格式會清除磁碟，而且 Windows 無法讀取 APFS。"
+          }
+        }
+      }
+    },
     "After about %@, the speed dropped from %@ to %@. Most SSDs slow down once their fast cache is full, and recover after some idle time." : {
       "localizations" : {
         "en" : {
@@ -863,6 +895,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在製作檔案夾"
+          }
+        }
+      }
+    },
+    "Creating them probably takes about %@ longer than on APFS, going by typical values." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按典型值估算，创建这些文件大约比在 APFS 上多花 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按典型值估算，製作這些檔案大約比在 APFS 上多花 %@。"
+          }
+        }
+      }
+    },
+    "Creating them takes about %@ longer than on APFS." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建这些文件大约比在 APFS 上多花 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "製作這些檔案大約比在 APFS 上多花 %@。"
           }
         }
       }
@@ -2167,28 +2231,6 @@
         }
       }
     },
-    "The destination uses clusters of %lld KB. Small files take up %@ more there." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "The destination uses clusters of %1$lld KB. Small files take up %2$@ more there."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目标卷的簇大小为 %1$lld KB，小文件会多占用 %2$@。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目標卷宗的叢集大小為 %1$lld KB，小檔案會多佔用 %2$@。"
-          }
-        }
-      }
-    },
     "The disk dropped to USB 2.0" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2923,6 +2965,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "影片"
+          }
+        }
+      }
+    },
+    "With clusters of %@, these %lld files take up about %@ more than on APFS." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With clusters of %1$@, these %2$lld files take up about %3$@ more than on APFS."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "簇大小为 %1$@ 时，这 %2$lld 个文件大约比在 APFS 上多占 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "叢集大小為 %1$@ 時，這 %2$lld 個檔案大約比在 APFS 上多佔 %3$@。"
           }
         }
       }
