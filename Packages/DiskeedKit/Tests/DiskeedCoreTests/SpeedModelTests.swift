@@ -23,6 +23,14 @@ final class SpeedModelTests: XCTestCase {
         XCTAssertEqual(Fmt.bytes(0), "0 B"); XCTAssertEqual(Fmt.bytes(999_999), "1.00 MB")
         XCTAssertEqual(Fmt.bytesParts(-1_500_000).value, "-1.50"); XCTAssertEqual(Fmt.bytesParts(-1_500_000).unit, "MB")
         XCTAssertEqual(Fmt.blockSize(4096), "4 KB"); XCTAssertEqual(Fmt.blockSize(1 << 20), "1 MB")
+        // Every number with decimals is written as in the region of the user, and a rate never shows "1000".
+        let point = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(Fmt.decimal(1.25, 1), "1\(point)2"); XCTAssertEqual(Fmt.bytes(1_500_000), "1\(point)50 MB")
+        XCTAssertEqual(Fmt.rate(999_600), "1\(point)0 MB/s"); XCTAssertEqual(Fmt.rate(150e6), "150 MB/s")
+        XCTAssertEqual(Fmt.rate(2.5e9), "2\(point)50 GB/s"); XCTAssertEqual(Fmt.rate(100), "0 KB/s")
+        XCTAssertEqual(Fmt.steadyRate(1.2e9), "1\(point)2 GB/s"); XCTAssertEqual(Fmt.steadyRate(40_000), "0 MB/s")
+        XCTAssertEqual(Fmt.bits(10e9), "10 Gbps"); XCTAssertEqual(Fmt.bits(2.5e9), "2\(point)5 Gbps");
+        XCTAssertEqual(Fmt.bits(480e6), "480 Mbps")
         XCTAssertEqual(Fmt.blockSize(512), "512 B"); XCTAssertEqual(Fmt.blockSize(0), "0 B")
         XCTAssertEqual(Fmt.steadyRate(0), "0 MB/s"); XCTAssertEqual(Fmt.steadyRate(400_000), "0.4 MB/s")
         XCTAssertEqual(Fmt.steadyRate(123e6), "123 MB/s"); XCTAssertEqual(Fmt.steadyRate(2.5e9), "2.5 GB/s")

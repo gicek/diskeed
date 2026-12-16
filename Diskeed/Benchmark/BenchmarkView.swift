@@ -50,7 +50,7 @@ struct BenchmarkView: View {
                             Stat(
                                 label: "Overhead per File",
                                 value: r.createOverhead > 0
-                                    ? String(localized: "\(String(format: "%.2f", r.createOverhead * 1000)) ms") : "—",
+                                    ? String(localized: "\(Fmt.decimal(r.createOverhead * 1000, 2)) ms") : "—",
                                 note: String(localized: "Adds up with many small files"))
                         }
                     }
@@ -178,7 +178,7 @@ private struct SustainedChart: View {
         let near = hover.flatMap { h in pts.min { abs($0.x - h) < abs($1.x - h) } }
         return VStack(alignment: .leading, spacing: 10) {
             Text(
-                near.map { String(localized: "After \(String(format: "%.1f", $0.x)) GB written: \(Fmt.rate($0.y))") }
+                near.map { String(localized: "After \(Fmt.decimal($0.x, 1)) GB written: \(Fmt.rate($0.y))") }
                     ?? String(localized: "Move the pointer over the chart to see the speed")
             ).font(.callout).foregroundStyle(.secondary).monospacedDigit()
             RatePlot(

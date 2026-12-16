@@ -18,8 +18,7 @@ public enum Fmt {
             amount /= 1000
             unit += 1
         }
-        let format = amount < 10 ? "%.2f" : amount < 100 ? "%.1f" : "%.0f"
-        let number = unit == 0 ? String(Int(amount)) : String(format: format, amount)
+        let number = unit == 0 ? String(Int(amount)) : decimal(amount, amount < 10 ? 2 : amount < 100 ? 1 : 0)
         return ((value < 0 ? "-" : "") + number, units[unit])
     }
 
@@ -42,22 +41,22 @@ public enum Fmt {
     public static func rateParts(_ bytesPerSecond: Double) -> (value: String, unit: String) {
         let v = bytesPerSecond
         guard v.isFinite, v >= 500 else { return ("0", "KB/s") }
-        if v < 999_500 { return (String(format: "%.0f", v / 1e3), "KB/s") }
-        if v < 999.5e6 { return (String(format: v < 99.95e6 ? "%.1f" : "%.0f", v / 1e6), "MB/s") }
-        return (String(format: "%.2f", v / 1e9), "GB/s")
+        if v < 999_500 { return (decimal(v / 1e3, 0), "KB/s") }
+        if v < 999.5e6 { return (decimal(v / 1e6, v < 99.95e6 ? 1 : 0), "MB/s") }
+        return (decimal(v / 1e9, 2), "GB/s")
     }
 
     /// A rate that never goes below MB/s, for places where a changing unit would catch the eye.
     public static func steadyRate(_ bytesPerSecond: Double) -> String {
         let mega = max(0, bytesPerSecond.isFinite ? bytesPerSecond : 0) / 1e6
-        if mega >= 999.5 { return String(format: "%.1f GB/s", mega / 1000) }
-        return mega < 0.05 ? "0 MB/s" : String(format: mega < 9.95 ? "%.1f MB/s" : "%.0f MB/s", mega)
+        if mega >= 999.5 { return decimal(mega / 1000, 1) + " GB/s" }
+        return mega < 0.05 ? "0 MB/s" : decimal(mega, mega < 9.95 ? 1 : 0) + " MB/s"
     }
 
     public static func bits(_ bitsPerSecond: Double) -> String {
         guard bitsPerSecond >= 1e9 else { return String(Int(bitsPerSecond / 1e6)) + " Mbps" }
         let giga = bitsPerSecond / 1e9
-        return (giga == giga.rounded() ? String(Int(giga)) : String(format: "%.1f", giga)) + " Gbps"
+        return (giga == giga.rounded() ? String(Int(giga)) : decimal(giga, 1)) + " Gbps"
     }
 
     public static func duration(_ seconds: Double) -> String {
@@ -78,6 +77,16 @@ public enum Fmt {
 
     public static func labeledEstimate(_ text: String) -> String { localized("\(text) (estimate)") }
 
+    /// A number with a fixed count of decimals, written as in the region of the user. Every number with decimals goes through here.
+    public static func decimal(_ value: Double, _ places: Int) -> String {
+        value.formatted(.number.precision(.fractionLength(places)).grouping(.never))
+    }
+
+    /// A measured value with as many digits as it has, up to `digits`.
+    static func significant(_ value: Double, _ digits: Int) -> String {
+        value.formatted(.number.precision(.significantDigits(1...digits)).grouping(.never))
+    }
+
     public static func count(_ n: Int) -> String { n.formatted(.number.grouping(.automatic)) }
 
     public static func percent(_ fraction: Double) -> String { fraction.formatted(.percent.precision(.fractionLength(0))) }
@@ -85,7 +94,7 @@ public enum Fmt {
     /// How many times as much, such as "2.4" or "12". From 10, the decimal says nothing.
     public static func factor(_ ratio: Double) -> String {
         guard ratio.isFinite, ratio > 0 else { return "—" }
-        return ratio < 9.95 ? ratio.formatted(.number.precision(.fractionLength(1))) : count(Int(ratio.rounded()))
+        return ratio < 9.95 ? decimal(ratio, 1) : count(Int(ratio.rounded()))
     }
 
     /// A part of a whole. Small parts do not turn into 0%.

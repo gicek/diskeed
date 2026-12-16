@@ -80,10 +80,10 @@ public struct CableInfo: Hashable, Sendable {
 public struct PowerOption: Hashable, Sendable {
     public let milliVolts: Int, milliAmps: Int, milliWatts: Int
     public var text: String {
-        String(format: "%gV\u{00A0}⎓\u{00A0}%.3gA", Double(milliVolts) / 1000, Double(milliAmps) / 1000)
+        Fmt.significant(Double(milliVolts) / 1000, 6) + "V\u{00A0}⎓\u{00A0}" + Fmt.significant(Double(milliAmps) / 1000, 3) + "A"
     }
     /// The power with at most one decimal, such as "7.5 W".
-    public var wattsText: String { String(format: "%g W", (Double(milliWatts) / 100).rounded() / 10) }
+    public var wattsText: String { Fmt.significant((Double(milliWatts) / 100).rounded() / 10, 6) + " W" }
 }
 
 public struct PortInfo: Identifiable, Hashable, Sendable {
