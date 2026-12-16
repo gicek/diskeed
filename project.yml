@@ -36,6 +36,10 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_HARDENED_RUNTIME: YES
     DEAD_CODE_STRIPPING: YES
+    # A warning fails the build, so that make check cannot pass with one. Packages are not affected by this setting:
+    # DiskeedKit states the same in its Package.swift, and Sparkle is built as it comes.
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
     GENERATE_INFOPLIST_FILE: NO
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"

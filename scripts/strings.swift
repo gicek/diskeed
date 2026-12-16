@@ -6,7 +6,13 @@
 
 import Foundation
 
-let languages = ["zh-Hans", "zh-Hant"]
+/// The languages besides English, from scripts/languages.py, which the release scripts read as well.
+let languages: [String] = {
+    guard let text = try? String(contentsOfFile: "scripts/languages.py", encoding: .utf8),
+        let list = text.firstMatch(of: #/LANGUAGES = \[(.*)\]/#)?.1
+    else { fail("scripts/languages.py does not name the languages.") }
+    return list.matches(of: #/"([^"]+)"/#).map { String($0.1) }
+}()
 let catalogs = [
     (target: "Diskeed", path: "Diskeed/Resources/Localizable.xcstrings"),
     (target: "DiskeedFinderExtension", path: "FinderExtension/Localizable.xcstrings"),
@@ -107,6 +113,13 @@ func check(_ derivedData: String) throws {
         problems += translationProblems(updated).map { "\(path): \($0)" }
     }
     for path in otherCatalogs { problems += translationProblems(try Catalog(URL(fileURLWithPath: path))).map { "\(path): \($0)" } }
+
+    // The bundles must name the same languages, or macOS does not offer one of them.
+    let bundles = "CFBundleLocalizations: [\((["en"] + languages).joined(separator: ", "))]"
+    let project = (try? String(contentsOfFile: "project.yml", encoding: .utf8)) ?? ""
+    if project.components(separatedBy: "CFBundleLocalizations:").count - 1 != project.components(separatedBy: bundles).count - 1 {
+        problems.append("project.yml: every CFBundleLocalizations must be [\((["en"] + languages).joined(separator: ", "))]")
+    }
 
     for url in englishOnly.flatMap(files) where isCode(url) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }

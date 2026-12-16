@@ -56,7 +56,7 @@ build: project ## Build the debug app to build/debug
 run: quit build ## Build and start the debug app (not optimized, so speeds are too low)
 	$(call LAUNCH,$(DEBUG_APP),$(RELEASE_APP))
 
-release: test ## Build the signed app and zip to build/release (not notarized)
+release: check ## Check, then build the signed app and zip to build/release (not notarized)
 	scripts/release.sh release
 
 run-release: quit release ## Build and start the release app, for daily use
@@ -65,7 +65,7 @@ run-release: quit release ## Build and start the release app, for daily use
 bump: ## Raise the build number, set VERSION=x.y.z if given, and create the release notes templates
 	scripts/bump_version.sh $(VERSION)
 
-dist: test ## Release, then the notarized DMG and zip and the signed appcast to build/dist
+dist: check ## Check, release, then the notarized DMG and zip and the signed appcast to build/dist
 	scripts/release.sh dist
 
 publish: ## Upload build/dist as the GitHub release, which offers it to every installed copy
@@ -89,6 +89,7 @@ test: ## Run the unit tests of DiskeedKit
 		-derivedDataPath $(CURDIR)/build/kit -quiet
 
 check: lint test build strings-check ## Check the format, tests, build and translations. Required for every change
+	@echo "==> All checks passed"
 
 lint: ## Check the code format
 	@swift format lint --strict --parallel --recursive $(SOURCES)

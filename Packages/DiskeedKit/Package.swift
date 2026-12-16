@@ -10,7 +10,8 @@ let package = Package(
         .library(name: "DiskeedCore", targets: ["DiskeedCore"])
     ],
     targets: [
-        .target(name: "DiskeedCore", resources: [.process("Resources")]),
-        .testTarget(name: "DiskeedCoreTests", dependencies: ["DiskeedCore"]),
+        // A warning fails the build, as in the targets of the app (project.yml).
+        .target(name: "DiskeedCore", resources: [.process("Resources")], swiftSettings: [.treatAllWarnings(as: .error)]),
+        .testTarget(name: "DiskeedCoreTests", dependencies: ["DiskeedCore"], swiftSettings: [.treatAllWarnings(as: .error)]),
     ]
 )
