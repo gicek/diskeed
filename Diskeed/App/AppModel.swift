@@ -206,7 +206,7 @@ final class AppModel {
     /// Compares the items of the finished transfer with their copies.
     func verifyCopies() {
         guard let folder = transfer.destination, !verify.isRunning else { return }
-        verify.reset(); verify.originals = transfer.sources; verify.folder = folder
+        verify.reset(); verify.comparesOnly = true; verify.originals = transfer.sources; verify.folder = folder
         showTransfer(.verify); verify.start()
     }
     /// Prepares the comparison of a copy made in Finder. The originals are filled in where Finder showed them and they

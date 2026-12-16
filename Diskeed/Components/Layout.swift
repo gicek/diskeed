@@ -87,7 +87,10 @@ struct InfoList: View {
 struct FindingList: View {
     let findings: [Finding]
     var body: some View {
-        Card { VStack(alignment: .leading, spacing: 14) { ForEach(findings) { FindingRow(finding: $0) } } }
+        // By position: two disks with the same name can have the same finding.
+        Card {
+            VStack(alignment: .leading, spacing: 14) { ForEach(Array(findings.enumerated()), id: \.offset) { FindingRow(finding: $1) } }
+        }
     }
 }
 

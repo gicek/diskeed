@@ -103,6 +103,8 @@ final class TransferModel {
         guard !isRunning, !autoStart, !isAsking, !queue.isEmpty else { return }
         let r = queue.removeFirst()
         if status != nil { reset() }
+        // A request starts without showing the options, so it never takes over a choice to overwrite.
+        policy = .smart
         sources = r.sources.map { URL(fileURLWithPath: $0) }
         destination = r.destination.map { URL(fileURLWithPath: $0) }
         replan(auto: true)
@@ -258,12 +260,16 @@ final class TransferModel {
         guard let checksumFile, let name = sources.first?.deletingPathExtension().lastPathComponent,
             let url = FolderPanel.checksums(name: name, in: destination)
         else { return }
-        do {
+        // Not on the main thread: the list can be large, and the folder is on the disk of the copies by default.
+        DispatchQueue.global(qos: .userInitiated).async {
             // Written to a temporary file first and renamed when complete.
-            try Data(contentsOf: checksumFile).write(to: url, options: .atomic)
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } catch {
-            NSAlert(error: error).runModal()
+            let result = Result { try Data(contentsOf: checksumFile).write(to: url, options: .atomic) }
+            DispatchQueue.main.async {
+                switch result {
+                case .success: NSWorkspace.shared.activateFileViewerSelecting([url])
+                case .failure(let error): NSAlert(error: error).runModal()
+                }
+            }
         }
     }
 
@@ -271,7 +277,7 @@ final class TransferModel {
         guard !isRunning else { return }
         dropChecksums()
         unfinished = nil; status = nil; findings = []; sources = []; plan = nil; estimate = nil
-        verify = Self.verifiesByDefault
+        verify = Self.verifiesByDefault; policy = .smart
     }
     /// Runs the same copy again. Finished files are skipped.
     func retry() { guard !isRunning else { return }; dropChecksums(); status = nil; findings = []; replan() }

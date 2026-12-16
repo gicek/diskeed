@@ -13,7 +13,8 @@ extension FileKind {
         case .trash: Color(light: 0x9A5B43, dark: 0xB0745C)
         case .other: Color(light: 0xB4B4BC, dark: 0x62626A)
         case .app: Color.categorical[6]
-        default: Color.categorical[rawValue]
+        // A kind that is added later shares a color until it gets its own, instead of reaching past the list.
+        default: Color.categorical[rawValue % Color.categorical.count]
         }
     }
 }

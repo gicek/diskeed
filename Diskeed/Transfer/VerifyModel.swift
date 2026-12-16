@@ -36,9 +36,13 @@ final class VerifyModel {
 
     var isRunning: Bool { status?.isActive == true }
 
+    /// The originals are compared with their copies even if they are one list of checksums, as after a transfer of it.
+    var comparesOnly = false
+
     /// A single file that ends in .sha256 is a list of checksums, and the other side is the folder of its files.
     var list: URL? {
-        originals.count == 1 && originals[0].pathExtension.lowercased() == ChecksumManifest.fileExtension ? originals[0] : nil
+        guard !comparesOnly, let path = CopyRequest(.verify, sources: originals.map(\.path)).checksumList else { return nil }
+        return URL(fileURLWithPath: path)
     }
     var canStart: Bool { !originals.isEmpty && folder != nil && !isRunning }
 
@@ -77,14 +81,20 @@ final class VerifyModel {
         return FolderPanel.checksums(name: first.deletingPathExtension().lastPathComponent, in: first.deletingLastPathComponent())
     }
 
+    /// Not on the main thread: the list can be large, and its folder can be on a slow disk.
     private func write(_ list: ChecksumManifest, to url: URL) {
-        do {
+        saveError = nil
+        DispatchQueue.global(qos: .userInitiated).async {
             // Written to a temporary file first and renamed when complete.
-            try list.text.write(to: url, atomically: true, encoding: .utf8)
-            saveError = nil
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } catch {
-            saveError = error.localizedDescription
+            let result = Result { try list.text.write(to: url, atomically: true, encoding: .utf8) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    switch result {
+                    case .success: NSWorkspace.shared.activateFileViewerSelecting([url])
+                    case .failure(let error): self.saveError = error.localizedDescription
+                    }
+                }
+            }
         }
     }
 
@@ -119,5 +129,6 @@ final class VerifyModel {
     func reset() {
         guard !isRunning else { return }
         verifier = nil; status = nil; originals = []; folder = nil; saveError = nil; hasChecksums = false; mode = .compare
+        comparesOnly = false
     }
 }
