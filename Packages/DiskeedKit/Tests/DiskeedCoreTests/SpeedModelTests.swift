@@ -74,6 +74,24 @@ final class SpeedModelTests: XCTestCase {
         XCTAssertEqual(s.fraction(e), 0.25)
     }
 
+    /// Files of a few megabytes are slower than large ones. A copy of large files alone must not wait at zero for that.
+    func testProgressOfLargeFilesStartsAtOnce() {
+        var h = SizeHistogram()
+        for _ in 0..<10 { h.add(10_000_000_000) }
+        for _ in 0..<100 { h.add(2_000_000) }
+        let p = SpeedProfile(read: 5e9, write: 1e9, createOverhead: 0, openOverhead: 0, measured: false)
+        let e = SpeedModel.estimate(h, from: p, to: p, sameDisk: false)
+        XCTAssertEqual(e.seconds, 100 + 0.2 / 0.7, accuracy: 0.001)
+        var s = TransferStatus()
+        s.phase = .copying; s.bytesTotal = h.totalBytes; s.filesTotal = h.totalCount
+        XCTAssertEqual(s.fraction(e), 0, accuracy: 1e-9)
+        // The small files are done, and a tenth of the large ones.
+        s.bytesDone = 200_000_000 + 10_000_000_000; s.filesDone = 101
+        XCTAssertEqual(s.fraction(e), (0.2 / 0.7 + 10) / e.seconds, accuracy: 1e-6)
+        s.bytesDone = h.totalBytes - 5_000_000_000
+        XCTAssertEqual(s.fraction(e), 1 - 5 / e.seconds, accuracy: 1e-6)
+    }
+
     func testRemainingTimeFollowsActualSpeed() throws {
         var (s, e) = status(bytesDone: 1_000_000_000, filesDone: 1)
         XCTAssertNil(s.remaining(e), "Too early for an estimate")

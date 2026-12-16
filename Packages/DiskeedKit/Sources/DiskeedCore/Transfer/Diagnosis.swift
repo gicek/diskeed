@@ -366,7 +366,7 @@ public enum Diagnosis {
         }
 
         let time = s.bucketSeconds.reduce(0, +)
-        let share = done && time > 0 ? (s.bucketSeconds[0] + s.bucketSeconds[1]) / time : c.estimate.smallFileShare
+        let share = done && time > 0 ? s.bucketSeconds[..<SizeHistogram.firstLarge].reduce(0, +) / time : c.estimate.smallFileShare
         if share > 0.4, let f = smallFiles(c.plan.histogram, total: c.plan.totalBytes, share: share, done: done, estimate: c.estimate) {
             out.append(f)
         }

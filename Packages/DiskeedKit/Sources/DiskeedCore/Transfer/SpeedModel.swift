@@ -43,6 +43,10 @@ public struct SpeedProfile: Codable, Hashable, Sendable {
 public struct SizeHistogram: Codable, Sendable, Hashable {
     public static let labels = ["< 16 KB", "16 KB – 1 MB", "1 – 16 MB", "16 – 256 MB", "> 256 MB"]
     public static let limits: [Int64] = [16 << 10, 1 << 20, 16 << 20, 256 << 20, .max]
+    /// Files from this range on count with the sequential speed, smaller ones with the speed of files of a few megabytes.
+    static let firstSequential = 3
+    /// The first range above `Diagnosis.smallFile`.
+    static let firstLarge = 2
     public var counts = [Int](repeating: 0, count: 5)
     public var bytes = [Int64](repeating: 0, count: 5)
     public init() {}
@@ -64,21 +68,28 @@ public struct TransferEstimate: Codable, Sendable, Hashable {
     /// Expected seconds for each size range.
     public let bucketSeconds: [Double]
     public let totalBytes: Int64
+    /// The data that counts with `bandwidth`. Older records do not have it.
+    public var sequentialBytes: Int64?
     /// Whether the side that sets the speed was benchmarked.
     public let measured: Bool
     public var seconds: Double { bucketSeconds.reduce(0, +) }
 
-    /// Expected time for a number of files and their data.
-    func seconds(bytes: Int64, files: Int) -> Double { Double(bytes) / (pooled ?? bandwidth) + Double(files) * perFile }
+    /// Expected time for what is left of a copy. Large files come last, so what is left is theirs first. With everything
+    /// left, the result is `seconds`.
+    func seconds(bytes: Int64, files: Int) -> Double {
+        let sequential = min(bytes, sequentialBytes ?? 0)
+        return Double(bytes - sequential) / (pooled ?? bandwidth) + Double(sequential) / bandwidth + Double(files) * perFile
+    }
 
     /// A reasonable average speed for this mix of files.
     public var expectedRate: Double { seconds > 0 ? Double(totalBytes) / seconds : 0 }
     /// The share of time spent on files below 1 MB.
-    public var smallFileShare: Double { seconds > 0 ? (bucketSeconds[0] + bucketSeconds[1]) / seconds : 0 }
+    public var smallFileShare: Double { seconds > 0 ? bucketSeconds[..<SizeHistogram.firstLarge].reduce(0, +) / seconds : 0 }
 
     /// The expected speed for files of a given size.
     public func rate(forFileSize s: Int64) -> Double {
-        s > 0 ? Double(s) / (Double(s) / (s < CopyEngine.pooledLimit ? pooled ?? bandwidth : bandwidth) + perFile) : 0
+        let sequential = SizeHistogram.bucket(s) >= SizeHistogram.firstSequential
+        return s > 0 ? Double(s) / (Double(s) / (sequential ? bandwidth : pooled ?? bandwidth) + perFile) : 0
     }
 }
 
@@ -90,9 +101,11 @@ public enum SpeedModel {
         func limit(_ w: Double) -> Double { sameDisk ? 1 / (1 / src.read + 1 / w) : min(src.read, w) }
         let bw = limit(dst.write), pooled = limit(dst.pooledWrite)
         let per = src.openOverhead + dst.createOverhead
-        let secs = (0..<5).map { Double(h.bytes[$0]) / ($0 < 3 ? pooled : bw) + Double(h.counts[$0]) * per }
+        let first = SizeHistogram.firstSequential
+        let secs = (0..<5).map { Double(h.bytes[$0]) / ($0 < first ? pooled : bw) + Double(h.counts[$0]) * per }
         return TransferEstimate(
             bandwidth: bw, pooled: pooled, perFile: per, bucketSeconds: secs, totalBytes: h.totalBytes,
+            sequentialBytes: h.bytes[first...].reduce(0, +),
             // If the source is clearly faster, only the benchmark of the destination matters.
             measured: dst.measured && (src.measured || src.read > dst.write * 1.5))
     }
