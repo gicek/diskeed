@@ -45,6 +45,8 @@ public struct TransferStatus: Sendable {
     public var filesTotal = 0
     public var skipped = 0
     public var cloned = 0
+    /// Nothing was written and every copy is a clone. Speeds and expected times say nothing about such a copy.
+    public var isCloneOnly: Bool { written == 0 && cloned > 0 }
     /// Files that the server of a network volume copied by itself. Their bytes count as written.
     public var copiedOnServer = 0
     public var verified = 0

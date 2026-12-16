@@ -330,7 +330,7 @@ private struct RunningView: View {
     let status: TransferStatus
 
     var body: some View {
-        let t = model.transfer, s = status, cloned = s.written == 0 && s.cloned > 0
+        let t = model.transfer, s = status, cloned = s.isCloneOnly
         Page(maxWidth: 900) {
             Card(padding: 24) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -376,7 +376,8 @@ private struct RunningView: View {
                                     + (s.skipped > 0 ? [String(localized: "\(s.skipped) skipped")] : [])))
                         Stat(
                             label: "Copy Time", value: Fmt.duration(s.copyElapsed),
-                            note: t.estimate.map { String(localized: "Expected: \(Fmt.duration($0.seconds))") })
+                            // A clone takes no time, so nothing was expected of it. The line stays, which keeps the row in place.
+                            note: cloned ? " " : t.estimate.map { String(localized: "Expected: \(Fmt.duration($0.seconds))") })
                         Stat(
                             label: "Verification",
                             value: verification(s, on: t.isVerified),

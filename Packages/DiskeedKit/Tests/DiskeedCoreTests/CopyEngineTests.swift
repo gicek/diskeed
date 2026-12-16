@@ -25,6 +25,7 @@ final class CopyEngineTests: DiskTestCase {
         let p = plan(true); try XCTSkipUnless(p.canClone)
         let s = CopyEngine(plan: p).run()
         XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.written, 0); XCTAssertEqual(s.cloned, 305)
+        XCTAssertTrue(s.isCloneOnly); XCTAssertFalse(TransferStatus().isCloneOnly, "Nothing was copied yet")
         try assertIdentical()
     }
 
