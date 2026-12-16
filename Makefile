@@ -21,6 +21,13 @@ LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 # Shows only warnings and errors. For the complete output: make build XCODEBUILD_FLAGS=
 XCODEBUILD_FLAGS ?= -quiet
 
+# The compiler leaves some warnings as warnings even when they are set to count as errors, so the output is read as well.
+# Usage: command 2>&1 | $(call STRICT,name of the log)
+define STRICT
+tee $(CURDIR)/build/$(1).log; s=$${pipestatus[1]}; \
+	if grep -q ': warning: ' $(CURDIR)/build/$(1).log; then echo "error: the $(1) has warnings" >&2; exit 1; fi; exit $$s
+endef
+
 # macOS registers the copy that a build leaves in DerivedData, so it is moved out of there.
 DERIVED_APP := $(DERIVED_DATA)/Build/Products/Debug/Diskeed.app
 
@@ -46,8 +53,10 @@ open: project ## Open the project in Xcode
 	open $(PROJECT)
 
 build: project ## Build the debug app to build/debug
+	@mkdir -p build
 	xcodebuild -project $(PROJECT) -scheme Diskeed -configuration Debug \
-		-destination 'platform=macOS,arch=arm64' -derivedDataPath $(DERIVED_DATA) $(XCODEBUILD_FLAGS) build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath $(DERIVED_DATA) $(XCODEBUILD_FLAGS) build \
+		2>&1 | $(call STRICT,build)
 	@rm -rf $(DEBUG_APP) && mkdir -p $(dir $(DEBUG_APP)) && ditto $(DERIVED_APP) $(DEBUG_APP)
 	@pluginkit -r $(CURDIR)/$(DERIVED_APP)/$(APPEX) 2>/dev/null || true
 	@rm -rf $(DERIVED_APP); scripts/unregister_apps.sh $(DERIVED_DATA)
@@ -85,8 +94,9 @@ fresh: quit build ## Start like the first time: erase settings, history, caches 
 
 # Through xcodebuild, since swift test of Xcode 26 does not compile the string catalog that the tests read.
 test: ## Run the unit tests of DiskeedKit
+	@mkdir -p build
 	cd $(KIT) && xcodebuild test -scheme DiskeedKit -destination 'platform=macOS,arch=arm64' \
-		-derivedDataPath $(CURDIR)/build/kit -quiet
+		-derivedDataPath $(CURDIR)/build/kit -quiet 2>&1 | $(call STRICT,test)
 
 check: lint test build strings-check ## Check the format, tests, build and translations. Required for every change
 	@echo "==> All checks passed"
