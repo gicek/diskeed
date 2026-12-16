@@ -31,8 +31,8 @@ public struct SpeedProfile: Codable, Hashable, Sendable {
         let create: Double =
             switch (v.kind, v.fileSystem) {
             case (.network, _): 8e-3
-            case (_, "apfs") where v.kind == .internalDisk: 0.06e-3
-            case (_, "apfs"), (_, "hfs"): externalAPFSCreate
+            case (_, FileSystem.apfs) where v.kind == .internalDisk: 0.06e-3
+            case (_, FileSystem.apfs), (_, FileSystem.hfs): externalAPFSCreate
             default: 2.0e-3  // External SSDs with exFAT take several milliseconds per file.
             }
         return SpeedProfile(read: bw.0, write: bw.1, createOverhead: create, openOverhead: create / 3, measured: false)

@@ -87,10 +87,13 @@ public struct VolumeInfo: Identifiable, Hashable, Sendable {
     public var isCopyTarget: Bool { (kind == .external || kind == .network) && !isStartup && !readOnly }
     public var fileSystemName: String {
         Self.networkProtocols[fileSystem]
-            ?? ["apfs": "APFS", "exfat": "exFAT", "msdos": "FAT32", "hfs": "HFS+", "ntfs": "NTFS"][fileSystem]
+            ?? [
+                FileSystem.apfs: "APFS", FileSystem.exFAT: "exFAT", FileSystem.fat: "FAT32", FileSystem.hfs: "HFS+",
+                FileSystem.ntfs: "NTFS",
+            ][fileSystem]
             ?? fileSystem.uppercased()
     }
-    static let networkProtocols = ["smbfs": "SMB", "nfs": "NFS", "afpfs": "AFP", "webdav": "WebDAV"]
+    static let networkProtocols = [FileSystem.smb: "SMB", "nfs": "NFS", "afpfs": "AFP", "webdav": "WebDAV"]
     /// Identifies saved benchmarks. Another port or link speed counts as a different condition.
     public var profileKey: String { (uuid ?? path) + "|" + (link?.name ?? protocolName) }
 }
@@ -212,4 +215,18 @@ public enum VolumeInspector {
         let server = host.lastIndex(of: "@").map { host[host.index(after: $0)...] } ?? host
         return "//" + server.lowercased() + address.dropFirst(host.count)
     }
+}
+
+/// The names by which macOS knows file systems, as in `VolumeInfo.fileSystem`.
+public enum FileSystem {
+    public static let apfs = "apfs", hfs = "hfs", exFAT = "exfat", fat = "msdos", ntfs = "ntfs", smb = "smbfs"
+}
+
+extension VolumeInfo {
+    public var isAPFS: Bool { fileSystem == FileSystem.apfs }
+    public var isSMB: Bool { fileSystem == FileSystem.smb }
+    /// exFAT and FAT32 have neither owners nor permissions, and their clusters are large.
+    public var isFAT: Bool { fileSystem == FileSystem.exFAT || fileSystem == FileSystem.fat }
+    /// The formats of the Mac store extended attributes themselves. Others get them in ._ files.
+    var storesMetadata: Bool { fileSystem == FileSystem.apfs || fileSystem == FileSystem.hfs }
 }

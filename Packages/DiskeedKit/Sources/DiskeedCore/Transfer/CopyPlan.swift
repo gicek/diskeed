@@ -53,9 +53,9 @@ public struct CopyPlan: Sendable {
         return sourceVolume.sharesDisk(with: targetVolume)
     }
     /// Every file is cloned, which takes neither time nor space.
-    public var canClone: Bool { !mixedSources && sourceVolume?.id == targetVolume?.id && targetVolume?.fileSystem == "apfs" }
+    public var canClone: Bool { !mixedSources && sourceVolume?.id == targetVolume?.id && targetVolume?.isAPFS == true }
     /// Cloning is worth a try. With mixed sources, it fails for the files of other volumes, which are then copied.
-    var mayClone: Bool { canClone || mixedSources && targetVolume?.fileSystem == "apfs" }
+    var mayClone: Bool { canClone || mixedSources && targetVolume?.isAPFS == true }
     /// Frees the list of items after the copy. The totals stay for the result page, but the plan cannot be used again.
     public mutating func discardItems() { files = []; directories = [] }
     public var isReady: Bool { problems.isEmpty && !(files.isEmpty && directories.isEmpty) }
@@ -83,7 +83,7 @@ public enum CopyPlanner {
         }
         p.targetVolume = volume(p.destination)
         p.sourceVolume = sources.first.flatMap(volume)
-        let targetIsSMB = p.targetVolume?.fileSystem == "smbfs"
+        let targetIsSMB = p.targetVolume?.isSMB == true
         // Only inside folders. A source that the user chose by itself is always copied.
         let leavesOutSystemFiles = SystemFiles.leavesOut(systemFiles, destination: p.targetVolume)
         let reader = BulkReader()
@@ -133,10 +133,10 @@ public enum CopyPlanner {
         for s in sources {
             let sourceVolume = volume(s)
             if sourceVolume?.id != p.sourceVolume?.id { p.mixedSources = true }
-            clones = sourceVolume != nil && sourceVolume?.id == p.targetVolume?.id && p.targetVolume?.fileSystem == "apfs"
+            clones = sourceVolume != nil && sourceVolume?.id == p.targetVolume?.id && p.targetVolume?.isAPFS == true
             // exFAT and similar volumes store extended attributes in ._ files.
-            let splitsMetadata = !["apfs", "hfs"].contains(sourceVolume?.fileSystem ?? "apfs")
-            let src = trimmedPath(sourceVolume?.fileSystem == "smbfs" ? listedForm(s) : s)
+            let splitsMetadata = !(sourceVolume?.storesMetadata ?? true)
+            let src = trimmedPath(sourceVolume?.isSMB == true ? listedForm(s) : s)
             guard let root = DirEntry.stat(src) else { p.problems.append(localized("“\(src)” was not found.")); continue }
             if !names.insert(root.name).inserted {
                 p.problems.append(localized("Several sources are named “\(root.name)”. Copy them separately."))
@@ -177,7 +177,7 @@ public enum CopyPlanner {
         if let t = p.targetVolume {
             if t.readOnly {
                 p.problems.append(
-                    t.fileSystem == "ntfs"
+                    t.fileSystem == FileSystem.ntfs
                         ? localized("“\(t.name)” is read only, because macOS cannot write to NTFS.")
                         : localized("“\(t.name)” is read only."))
             }
@@ -190,7 +190,7 @@ public enum CopyPlanner {
                     p.problems.append(localized("Not enough space. The copy needs \(need), but only \(free) are available."))
                 }
             }
-            if t.fileSystem == "msdos", p.files.contains(where: { $0.size >= 4 << 30 }) {
+            if t.fileSystem == FileSystem.fat, p.files.contains(where: { $0.size >= 4 << 30 }) {
                 p.problems.append(localized("FAT32 does not support files of 4 GB or more."))
             }
         }

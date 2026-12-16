@@ -60,7 +60,7 @@ public final class CopyEngine: @unchecked Sendable {
         splitsMetadata = !supportsExtendedAttributes(plan.destination)
         omitsMetadata = !metadataFiles && splitsMetadata
         isNetwork = plan.targetVolume?.kind == .network
-        isSMB = plan.targetVolume?.fileSystem == "smbfs"
+        isSMB = plan.targetVolume?.isSMB == true
         renamesExclusively = volumeSupports(VOL_CAP_INT_RENAME_EXCL, plan.destination) ?? true
         ignoresCase = volumeIsCaseSensitive(plan.destination) == false
         // Verification needs the data of the source, so it has to come to this Mac anyway.
@@ -697,7 +697,7 @@ public final class CopyEngine: @unchecked Sendable {
         if isSMB {
             // The server decides about the owner.
             setPermissions(dst, st)
-        } else if !["exfat", "msdos"].contains(plan.targetVolume?.fileSystem ?? "") {  // FAT has neither owners nor permissions.
+        } else if plan.targetVolume?.isFAT != true {  // FAT has neither owners nor permissions.
             var d = stat()
             let known = fstat(dst, &d) == 0
             if complete { guard known, d.st_uid == st.st_uid, d.st_gid == st.st_gid else { return false } }

@@ -11,7 +11,7 @@ enum ServerCopy {
     }()
 
     static func isAvailable(from source: VolumeInfo?, to target: VolumeInfo?, _ destination: String) -> Bool {
-        guard let source, let target, source.id == target.id, target.fileSystem == "smbfs", function != nil else { return false }
+        guard let source, let target, source.id == target.id, target.isSMB, function != nil else { return false }
         return volumeSupports(VOL_CAP_INT_COPYFILE, destination) ?? false
     }
 

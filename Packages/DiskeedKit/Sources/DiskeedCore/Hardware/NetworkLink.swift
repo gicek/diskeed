@@ -106,7 +106,7 @@ public final class NetworkInspector {
 
     /// The connections by `VolumeInfo.id`. Volumes whose connection is unknown are left out.
     public func links(_ volumes: [VolumeInfo]) -> [String: NetworkLink] {
-        let shares = volumes.filter { $0.fileSystem == "smbfs" }
+        let shares = volumes.filter { $0.isSMB }
         sessions = sessions.filter { id, _ in shares.contains { $0.id == id } }
         failures = failures.filter { id, _ in shares.contains { $0.id == id } }
         guard !shares.isEmpty else { return [:] }

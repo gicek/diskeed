@@ -213,7 +213,7 @@ public enum Diagnosis {
             out.append(
                 Finding(
                     .warning, localized("Read only"),
-                    v.fileSystem == "ntfs"
+                    v.fileSystem == FileSystem.ntfs
                         ? localized("macOS can read NTFS but cannot write to it.") : localized("This volume cannot be written to."),
                     kind: .readOnly))
         }
@@ -297,7 +297,7 @@ public enum Diagnosis {
     ///
     /// - Parameter target: The speeds of the destination, measured or typical.
     public static func format(_ p: CopyPlan, target: SpeedProfile) -> Finding? {
-        guard let v = p.targetVolume, v.kind == .external, ["exfat", "msdos"].contains(v.fileSystem), !v.readOnly else { return nil }
+        guard let v = p.targetVolume, v.kind == .external, v.isFAT, !v.readOnly else { return nil }
         let count = p.histogram.totalCount
         guard count > 0 else { return nil }
         // On APFS, a file wastes half a block of 4 KB on average.

@@ -184,7 +184,7 @@ public final class Verifier: @unchecked Sendable {
             try checkNames(pairs.map(\.original))
             for p in pairs {
                 let copy = trimmedPath(p.copy)
-                try add(trimmedPath(p.original), copy: copy, listed: fileSystemName(copy) == "smbfs")
+                try add(trimmedPath(p.original), copy: copy, listed: fileSystemName(copy) == FileSystem.smb)
             }
         case .digest(let paths):
             try checkNames(paths)
@@ -192,7 +192,7 @@ public final class Verifier: @unchecked Sendable {
         case .check(let file, let folder):
             let data = try Data(contentsOf: URL(fileURLWithPath: file))
             let manifest = try ChecksumManifest(text: String(decoding: data, as: UTF8.self))
-            let listed = fileSystemName(folder) == "smbfs"
+            let listed = fileSystemName(folder) == FileSystem.smb
             for e in manifest.entries {
                 var st = stat()
                 let path = Self.form((folder as NSString).appendingPathComponent(e.path), listed: listed)
