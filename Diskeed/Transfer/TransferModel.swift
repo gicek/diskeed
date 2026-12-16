@@ -16,35 +16,24 @@ final class TransferModel {
     /// Always current. Views hear of progress only while a window is on screen, and of a start, an end and a pause at
     /// once. `Screen` has the reason. The menu bar item follows `beat` instead.
     private(set) var status: TransferStatus? {
-        get { access(keyPath: \.status); return measuredStatus }
+        get { liveStatus.value }
         set {
-            if Screen.isOn || newValue?.phase != measuredStatus?.phase || newValue?.paused != measuredStatus?.paused {
-                withMutation(keyPath: \.status) { measuredStatus = newValue }
-            } else {
-                measuredStatus = newValue; isStale = true
-            }
+            let old = liveStatus.latest
+            liveStatus.set(newValue, atOnce: newValue?.phase != old?.phase || newValue?.paused != old?.paused)
             beat &+= 1
         }
     }
-    @ObservationIgnored private var measuredStatus: TransferStatus?
+    private let liveStatus = OnScreenValue<TransferStatus?>(nil)
     /// Changes with every new status.
     private(set) var beat = 0
-    /// The views have not heard of the latest progress.
-    @ObservationIgnored private var isStale = false
     private(set) var findings: [Finding] = []
     private(set) var estimate: TransferEstimate?
     /// Passed on like the progress in `status`.
     private(set) var expectedNow: Double {
-        get { access(keyPath: \.expectedNow); return measuredExpectedNow }
-        set {
-            if Screen.isOn {
-                withMutation(keyPath: \.expectedNow) { measuredExpectedNow = newValue }
-            } else {
-                measuredExpectedNow = newValue; isStale = true
-            }
-        }
+        get { liveExpectedNow.value }
+        set { liveExpectedNow.set(newValue) }
     }
-    @ObservationIgnored private var measuredExpectedNow = 0.0
+    private let liveExpectedNow = OnScreenValue(0.0)
 
     /// The checksums of the verified copy on screen, in a temporary file. In memory, the list of a large copy would take
     /// up much space for as long as the result is on screen.
@@ -194,14 +183,6 @@ final class TransferModel {
                 if !self.isRunning { self.finished(); return }
             }
         }
-    }
-
-    /// Tells the views about the progress that was made without a window.
-    func cameOnScreen() {
-        guard isStale else { return }
-        isStale = false
-        withMutation(keyPath: \.status) {}
-        withMutation(keyPath: \.expectedNow) {}
     }
 
     private func update(_ s: TransferStatus) {

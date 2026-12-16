@@ -20,18 +20,10 @@ final class SpaceModel {
     @ObservationIgnored private var huesFor = ""
     /// Always current. Views hear of it only while a window is on screen. `Screen` has the reason.
     private(set) var progress: SpaceProgress {
-        get { access(keyPath: \.progress); return measuredProgress }
-        set {
-            if Screen.isOn {
-                withMutation(keyPath: \.progress) { measuredProgress = newValue }
-            } else {
-                measuredProgress = newValue; isStale = true
-            }
-        }
+        get { liveProgress.value }
+        set { liveProgress.set(newValue) }
     }
-    @ObservationIgnored private var measuredProgress = SpaceProgress()
-    /// The views have not heard of the latest progress.
-    @ObservationIgnored private var isStale = false
+    private let liveProgress = OnScreenValue(SpaceProgress())
     private(set) var isScanning = false
     private(set) var isReady = false
     private(set) var updated: Date?
@@ -78,13 +70,6 @@ final class SpaceModel {
                 self.progress = s.progress
             }
         }
-    }
-
-    /// Tells the views about the progress that was made without a window.
-    func cameOnScreen() {
-        guard isStale else { return }
-        isStale = false
-        withMutation(keyPath: \.progress) {}
     }
 
     private func observe(_ s: SpaceScanner, _ g: Int) {

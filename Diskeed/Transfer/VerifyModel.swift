@@ -17,17 +17,10 @@ final class VerifyModel {
     private(set) var mode = Mode.compare
     /// Views hear of progress only while a window is on screen, and of a start and an end at once. `Screen` has the reason.
     private(set) var status: VerifyStatus? {
-        get { access(keyPath: \.status); return measuredStatus }
-        set {
-            if Screen.isOn || newValue?.phase != measuredStatus?.phase {
-                withMutation(keyPath: \.status) { measuredStatus = newValue }
-            } else {
-                measuredStatus = newValue; isStale = true
-            }
-        }
+        get { liveStatus.value }
+        set { liveStatus.set(newValue, atOnce: newValue?.phase != liveStatus.latest?.phase) }
     }
-    @ObservationIgnored private var measuredStatus: VerifyStatus?
-    @ObservationIgnored private var isStale = false
+    private let liveStatus = OnScreenValue<VerifyStatus?>(nil)
     /// Why the list could not be saved.
     private(set) var saveError: String?
     /// Whether the result has checksums that can be saved.
@@ -117,12 +110,6 @@ final class VerifyModel {
         if case .save(let url) = mode, let list = v.manifest { write(list, to: url) }
         hasChecksums = mode == .compare && !(v.manifest?.entries.isEmpty ?? true)
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-    }
-
-    func cameOnScreen() {
-        guard isStale else { return }
-        isStale = false
-        withMutation(keyPath: \.status) {}
     }
 
     func cancel() { verifier?.cancel() }

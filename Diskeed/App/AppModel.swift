@@ -145,7 +145,7 @@ final class AppModel {
         processPace.withLock { $0.every = SamplingPolicy.processInterval(onScreen: visible) }
         guard visible else { return }
         publish()
-        transfer.cameOnScreen(); finder.cameOnScreen(); space.cameOnScreen(); bench.cameOnScreen(); verify.cameOnScreen()
+        Screen.catchUp()
         if tick - hardwareTick >= SamplingPolicy.hardwareInterval(onScreen: true, busy: isBusy) { refreshHardware() }
     }
 
