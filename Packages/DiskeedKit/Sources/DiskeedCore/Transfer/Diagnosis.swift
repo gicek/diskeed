@@ -30,7 +30,7 @@ public struct Finding: Identifiable, Codable, Hashable, Sendable {
 /// Explains the speed of disks and copies. Every finding shows the numbers behind it.
 public enum Diagnosis {
     /// The average file size that separates small from large files.
-    static let smallFile: Int64 = 1 << 20
+    static let smallFile = SizeHistogram.limits[SizeHistogram.firstLarge - 1]
 
     /// Whether the files of a phase are small on average. Slow phases with less than `atLeast` files per second say too little.
     static func isSmallFilePhase(rate: Double, filesPerSecond: Double, atLeast: Double = 2) -> Bool {

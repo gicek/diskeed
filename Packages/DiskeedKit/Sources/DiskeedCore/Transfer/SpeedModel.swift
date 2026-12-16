@@ -45,7 +45,7 @@ public struct SizeHistogram: Codable, Sendable, Hashable {
     public static let limits: [Int64] = [16 << 10, 1 << 20, 16 << 20, 256 << 20, .max]
     /// Files from this range on count with the sequential speed, smaller ones with the speed of files of a few megabytes.
     static let firstSequential = 3
-    /// The first range above `Diagnosis.smallFile`.
+    /// The first range of large files. `Diagnosis.smallFile` is where it begins.
     static let firstLarge = 2
     public var counts = [Int](repeating: 0, count: 5)
     public var bytes = [Int64](repeating: 0, count: 5)
