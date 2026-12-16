@@ -44,10 +44,19 @@ final class SpaceModel {
         generation += 1; isResuming = false
         let g = generation
         items = []; nested = [:]; total = nil; isReady = false; error = nil; progress = SpaceProgress()
-        guard let s = SpaceScanner(root: target) else {
+        root = target; path = target; isScanning = true
+        // Looking at the folder can take long on a volume that does not answer, so the main thread does not do it.
+        Thread.detachNewThread {
+            let s = SpaceScanner(root: target)
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self.generation == g { self.begin(s, target, g, rescan: rescan) } } }
+        }
+    }
+
+    private func begin(_ s: SpaceScanner?, _ target: String, _ g: Int, rescan: Bool) {
+        guard let s else {
             root = nil; error = String(localized: "“\(target)” could not be opened."); isScanning = false; return
         }
-        scanner = s; root = s.root; path = s.root; isScanning = true
+        scanner = s; root = s.root; path = s.root
         observe(s, g)
         Thread.detachNewThread {
             let loaded = !rescan && s.load()
@@ -116,19 +125,19 @@ final class SpaceModel {
     }
 
     private func resume() {
-        guard scanner == nil, isReady, let root else { return }
-        guard let s = SpaceScanner(root: root) else { open(root); return }
+        guard scanner == nil, isReady, !isResuming, let root else { return }
         generation += 1
         let g = generation
-        scanner = s; isResuming = true
-        observe(s, g)
+        isResuming = true
         Thread.detachNewThread {
-            let ok = s.load()
+            let s = SpaceScanner(root: root), ok = s?.load() ?? false
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard self.generation == g else { return }
+                    guard self.generation == g else { s?.stopWatching(); return }
                     self.isResuming = false
-                    guard ok else { self.open(root); return }
+                    guard let s, ok else { self.open(root); return }
+                    self.scanner = s
+                    self.observe(s, g)
                     self.updated = Date(); self.reload()
                     if !self.isVisible { self.disappeared() }
                 }
@@ -136,7 +145,8 @@ final class SpaceModel {
         }
     }
 
-    func stop() { scanner?.cancel() }
+    /// Before the scan began, there is nothing to keep, so the page closes.
+    func stop() { if let scanner { scanner.cancel() } else if isScanning { close() } }
     func close() { retire(); generation += 1; isResuming = false; scanner = nil; root = nil; isScanning = false; isReady = false }
     /// Blocks, so use it only when the app quits.
     func save() { if isReady { scanner?.save() } }
