@@ -87,6 +87,8 @@ One **Use Diskeed** submenu in the context menu:
 | Copy to *disk* | Files, for each writable volume in `/Volumes` |
 | Copy to… | Files |
 | Paste Here | Folders, when files are on the pasteboard |
+| Verify a Copy… | Files and folders. Asks for the folder that holds their copies and compares them |
+| Check the Checksums | A single `.sha256` file. Checks the files beside it against the list |
 | Benchmark | Writable volumes in `/Volumes` |
 
 Diskeed does not need to be running. A benchmark requested during a copy opens the page without starting.

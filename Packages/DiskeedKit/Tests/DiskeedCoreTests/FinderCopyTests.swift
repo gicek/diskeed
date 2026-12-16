@@ -81,5 +81,11 @@ final class FinderCopyTests: DiskTestCase {
         XCTAssertNil(CopyRequest.take(u, from: name), "A token works only once")
         let bad = try XCTUnwrap(CopyRequest(sources: ["relative"], destination: "/x").post(to: name))
         XCTAssertNil(CopyRequest.take(bad, from: name))
+        let verify = CopyRequest(.verify, sources: ["/a/Photos"])
+        XCTAssertEqual(CopyRequest.take(try XCTUnwrap(verify.post(to: name)), from: name), verify)
+        XCTAssertNil(verify.checksumList)
+        XCTAssertEqual(CopyRequest(.verify, sources: ["/a/Photos.SHA256"]).checksumList, "/a/Photos.SHA256")
+        XCTAssertNil(CopyRequest(.verify, sources: ["/a/x.sha256", "/a/y"]).checksumList)
+        XCTAssertNil(CopyRequest(.copy, sources: ["/a/x.sha256"]).checksumList)
     }
 }

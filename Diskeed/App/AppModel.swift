@@ -218,6 +218,20 @@ final class AppModel {
         verify.originals = (copy.originals ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         showTransfer(.verify)
     }
+    /// Compares the items that were chosen in Finder with their copies in a folder, which the user chooses here. A list of
+    /// checksums is checked against the files beside it.
+    private func verify(_ r: CopyRequest) {
+        transferTab = .verify; activate(.transfer)
+        guard !verify.isRunning else { return }
+        verify.reset(); verify.add(r.sources.map { URL(fileURLWithPath: $0) })
+        if let list = r.checksumList {
+            verify.folder = URL(fileURLWithPath: list).deletingLastPathComponent()
+        } else {
+            guard let folder = FolderPanel.copies() else { return }
+            verify.folder = folder
+        }
+        verify.start()
+    }
     private func activate(_ section: AppSection) { page = .section(section); openMain?(); NSApp.activate() }
     /// Opens the main window, even when only the menu bar item is left. Set by the scene.
     @ObservationIgnored var openMain: (() -> Void)?
@@ -256,6 +270,7 @@ final class AppModel {
         switch r.action {
         case .info: InfoPanels.shared.show(r.sources); return
         case .benchmark: startBenchmark(r.sources[0]); return
+        case .verify: verify(r); return
         case .copy: break
         }
         transferTab = .own; activate(.transfer)

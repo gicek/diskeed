@@ -17,6 +17,22 @@
         }
       }
     },
+    "Check the Checksums" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查校验和"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查檢查碼"
+          }
+        }
+      }
+    },
     "Copy to %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -93,6 +109,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 Diskeed"
+          }
+        }
+      }
+    },
+    "Verify a Copy…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验副本…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證副本⋯"
           }
         }
       }

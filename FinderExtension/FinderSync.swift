@@ -56,6 +56,11 @@ final class FinderSync: FIFinderSync {
             if subjects.count == 1, Self.isFolder(subjects[0]) {
                 addPaste(sub, String(localized: "Paste into “\(subjects[0].lastPathComponent)”"), subjects[0])
             }
+            let isList = CopyRequest(.verify, sources: subjects.map(\.path)).checksumList != nil
+            sub.addItem(
+                item(
+                    isList ? String(localized: "Check the Checksums") : String(localized: "Verify a Copy…"), #selector(verify(_:)),
+                    "checkmark.shield"))
         case .contextualMenuForContainer, .contextualMenuForSidebar:
             guard let t = c.targetedURL() else { return menu }
             subjects = [t]
@@ -110,6 +115,7 @@ final class FinderSync: FIFinderSync {
 
     @objc func info(_ s: NSMenuItem) { send(.info, subjects) }
     @objc func benchmark(_ s: NSMenuItem) { send(.benchmark, subjects) }
+    @objc func verify(_ s: NSMenuItem) { send(.verify, subjects) }
     @objc func copySelection(_ s: NSMenuItem) {
         if s.tag >= 0, !targets.indices.contains(s.tag) { return NSSound.beep() }
         send(.copy, subjects, s.tag < 0 ? nil : targets[s.tag])

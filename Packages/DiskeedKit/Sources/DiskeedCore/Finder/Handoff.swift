@@ -5,11 +5,18 @@ import AppKit
 /// The content is on a separate pasteboard and the URL only carries a one-time token. A web page can open the URL scheme too,
 /// but it cannot write to that pasteboard and therefore cannot start a copy.
 public struct CopyRequest: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case copy, info, benchmark }
+    public enum Action: String, Codable, Sendable { case copy, info, benchmark, verify }
     public var action = Action.copy
     public var sources: [String]
     /// The app asks for the folder when this is nil.
     public var destination: String?
+
+    /// Whether the sources of a verification are one list of checksums, which is checked against the files beside it.
+    public var checksumList: String? {
+        guard action == .verify, sources.count == 1, (sources[0] as NSString).pathExtension.lowercased() == ChecksumManifest.fileExtension
+        else { return nil }
+        return sources[0]
+    }
     public init(_ action: Action = .copy, sources: [String], destination: String? = nil) {
         self.action = action; self.sources = sources; self.destination = destination
     }

@@ -10,7 +10,7 @@ Diskeed is a native macOS disk tool. It combines the link a disk negotiated, its
 - **Finder copies**: progress, remaining time and an analysis of copies made in Finder, detected automatically.
 - **Transfers**: copy with a time estimate, live diagnosis, a queue, retry and optional SHA-256 verification.
 - **Verification**: compare an existing copy with its originals, check files against a list of SHA-256 checksums, or save such a list. It reads `shasum` lists and writes them.
-- **Finder menu**: show the size of files and folders, copy them to another disk, or benchmark a disk.
+- **Finder menu**: show the size of files and folders, copy them to another disk, verify a copy of them, or benchmark a disk.
 - **Space**: a treemap and the largest files of a disk or folder, updated live.
 - **Benchmark**: sequential, random 4K, small-file and sustained-write speed.
 - **Ports**: protocols, cable capability, power and connected devices.
