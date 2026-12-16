@@ -63,6 +63,6 @@ In the app, Settings turns on the Finder menu and leads to Full Disk Access, whi
 - [Architecture](docs/ARCHITECTURE.md): structure, guarantees, algorithms and data
 - [Development](docs/DEVELOPMENT.md): building, testing, releasing and the command-line tool
 
-Diskeed includes [Sparkle](https://sparkle-project.org) for updates. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Diskeed is available under the [MIT License](LICENSE). It includes [Sparkle](https://sparkle-project.org) for updates. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Read [AGENTS.md](AGENTS.md) before changing the code. Its rules apply to people and coding agents.
