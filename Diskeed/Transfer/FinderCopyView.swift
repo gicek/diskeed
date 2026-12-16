@@ -157,6 +157,9 @@ private struct FinderHistory: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.open(URL(fileURLWithPath: r.copy.destination)) }
+            if r.copy.state == .finished {
+                Button("Verify the Copies…", systemImage: "checkmark.shield") { model.verifyFinderCopy(r.copy) }
+            }
             Button("Remove from History", systemImage: "trash") { model.finder.remove(r.id) }
             Button("Clear History", systemImage: "trash.slash") { model.finder.clearHistory() }
         }

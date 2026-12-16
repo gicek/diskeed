@@ -6518,6 +6518,22 @@
         }
       }
     },
+    "Verify the Copies…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "校验副本…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證副本⋯"
+          }
+        }
+      }
+    },
     "Verify with SHA-256 after copying by default" : {
       "localizations" : {
         "zh-Hans" : {

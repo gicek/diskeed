@@ -3,6 +3,20 @@ import XCTest
 @testable import DiskeedCore
 
 final class FinderCopyTests: DiskTestCase {
+    func testOriginalsOfACopy() {
+        var c = FinderCopy(destination: "/Volumes/X/Backup")
+        c.names = ["Photos", "notes.txt"]
+        XCTAssertNil(c.originals, "Finder did not show a source")
+        c.sourceFile = "/Users/me/Pictures/Photos/2024/a.jpg"
+        XCTAssertEqual(c.originals, ["/Users/me/Pictures/Photos", "/Users/me/Pictures/notes.txt"])
+        c.sourceFile = "/Users/me/Pictures/notes.txt"
+        XCTAssertEqual(c.originals?.first, "/Users/me/Pictures/Photos")
+        c.sourceFile = "/Users/me/Elsewhere/b.jpg"
+        XCTAssertNil(c.originals, "The file belongs to none of the items")
+        c.names = []
+        XCTAssertNil(c.originals)
+    }
+
     /// Values of a real Finder copy of 1500 files with 20000 bytes each and one folder.
     func testFinderItemWeight() {
         XCTAssertEqual(FinderWatcher.dataBytes(79_184_768, items: 1501), 30_000_000)

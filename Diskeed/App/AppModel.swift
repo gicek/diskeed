@@ -209,6 +209,15 @@ final class AppModel {
         verify.reset(); verify.originals = transfer.sources; verify.folder = folder
         showTransfer(.verify); verify.start()
     }
+    /// Prepares the comparison of a copy made in Finder. The originals are filled in where Finder showed them and they
+    /// still exist. The user starts it, since the record may be old.
+    func verifyFinderCopy(_ copy: FinderCopy) {
+        guard !verify.isRunning else { showTransfer(.verify); return }
+        verify.reset()
+        verify.folder = URL(fileURLWithPath: copy.destination)
+        verify.originals = (copy.originals ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+        showTransfer(.verify)
+    }
     private func activate(_ section: AppSection) { page = .section(section); openMain?(); NSApp.activate() }
     /// Opens the main window, even when only the menu bar item is left. Set by the scene.
     @ObservationIgnored var openMain: (() -> Void)?

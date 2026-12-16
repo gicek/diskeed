@@ -49,6 +49,21 @@ public struct FinderCopy: Identifiable, Codable, Sendable, Hashable {
         bytesTotal > 0
             ? min(1, Double(bytesDone) / Double(bytesTotal)) : itemsTotal > 0 ? min(1, Double(itemsDone) / Double(itemsTotal)) : 0
     }
+    /// The copied items at their source, for comparing them with the copies. Known only if Finder showed a source file
+    /// that lies in one of the items: the folder of that item is the folder of all of them.
+    public var originals: [String]? {
+        guard let sourceFile, !names.isEmpty else { return nil }
+        var path = sourceFile as NSString
+        while path.length > 1 {
+            if names.contains(path.lastPathComponent) {
+                let folder = path.deletingLastPathComponent as NSString
+                return names.map { folder.appendingPathComponent($0) }
+            }
+            path = path.deletingLastPathComponent as NSString
+        }
+        return nil
+    }
+
     public var averageRate: Double { elapsed > 0.5 ? Double(bytesDone - bytesBefore) / elapsed : 0 }
     public var averageSize: Int64 { itemsTotal > 0 ? bytesTotal / Int64(itemsTotal) : 0 }
     public var peakRate: Double { samples.map(\.rate).max() ?? 0 }

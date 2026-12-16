@@ -57,7 +57,7 @@ Retry prepares the same copy again. Finished files are skipped, unless Overwrite
 
 ### Verification
 
-The Verify tab compares originals with the copies of the same names in a folder, such as the destination of a transfer. It reads both sides completely, compares SHA-256 checksums, and changes nothing. The result names every file that differs, is missing or cannot be read, with the sizes where they differ. Files that only the folder of the copies holds are not looked at, and files that a transfer leaves out, such as `.DS_Store`, are not missing. A finished transfer without verification offers this comparison, unless files of the same name existed, since the copies may then have other names.
+The Verify tab compares originals with the copies of the same names in a folder, such as the destination of a transfer. It reads both sides completely, compares SHA-256 checksums, and changes nothing. The result names every file that differs, is missing or cannot be read, with the sizes where they differ. Files that only the folder of the copies holds are not looked at, and files that a transfer leaves out, such as `.DS_Store`, are not missing. A finished transfer without verification offers this comparison, unless files of the same name existed, since the copies may then have other names. A finished copy in the history of Finder copies offers it in its context menu, with the originals filled in where Finder showed them.
 
 A list of checksums is a text file in the format of `shasum -a 256`, with paths relative to the folder of the items. The tab saves one for the originals, and a verified transfer saves one for the files it wrote. A file that ends in `.sha256` in place of the originals is checked against the files in the chosen folder.
 
