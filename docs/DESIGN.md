@@ -55,6 +55,10 @@ Files with the same name are handled in one of three ways:
 
 Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
 
+### Notifications
+
+When an external disk is connected with a finding that another cable or port would fix, Diskeed sends a notification: a disk that dropped to USB 2.0, or one that was faster in an earlier benchmark over another connection. The text holds the numbers of the finding, and a click opens the page of the disk. A finding is told once for as long as it lasts, and disks that are connected when Diskeed starts are not told. macOS asks for the permission with the first notification. Settings turns the notifications off.
+
 Files that macOS creates for itself, such as `.DS_Store`, are left out of copies to external disks, network volumes and disk images. The page says how many. A file of this kind that is chosen by itself is copied, and Settings turns the rule off.
 
 Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` files, which take up at least one cluster each. Diskeed creates them only for items with tags, download sources, custom icons, resource forks or similar metadata. If these files would take up at least 100 MB and 5% of the space for the content, or would no longer fit on the disk, Diskeed asks before the copy whether to leave the metadata out. The question shows the estimated space and how many items have tags, comments, custom icons or resource forks. Settings can make either answer permanent. Other disks, existing files and copies made in Finder are not affected.

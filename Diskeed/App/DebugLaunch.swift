@@ -17,6 +17,7 @@ import SwiftUI
 /// | `-debugSpace <folder>` | Scans a folder, with `-debugFiles YES` for the largest files |
 /// | `-debugFrom <path> -debugTo <folder>` | Prepares a transfer, with `-debugStart YES` to run it |
 /// | `-debugBench YES` | Benchmarks the first external disk |
+/// | `-debugNotice YES` | Sends the notification of a disk that dropped to USB 2.0, for the first disk |
 @MainActor
 enum DebugLaunch {
     private static let arguments = UserDefaults.standard
@@ -50,6 +51,14 @@ enum DebugLaunch {
                 await wait { model.space.isScanning }
                 model.space.mode = .files
             }
+        }
+        if arguments.bool(forKey: "debugNotice"), let disk = model.volumes.first {
+            ConnectionNotifier.shared.post(
+                .init(
+                    key: "debug", volumeID: disk.id, volumeName: disk.name, title: "The disk dropped to USB 2.0",
+                    detail:
+                        "The disk reports support for a faster USB version but runs at 480 Mbps. Try another cable that supports USB 3, or another port."
+                ))
         }
         if let from = arguments.string(forKey: "debugFrom"), let to = arguments.string(forKey: "debugTo") {
             model.showTransfer(.own)

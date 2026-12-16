@@ -1,0 +1,68 @@
+import DiskeedCore
+import UserNotifications
+import os
+
+/// Tells with a notification when a disk is connected slower than it could be. `ConnectionNotices` decides what is
+/// worth telling. macOS asks for the permission with the first notification, not at launch.
+@MainActor
+final class ConnectionNotifier: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = ConnectionNotifier()
+    private static let log = Logger(subsystem: "com.gicek.diskeed", category: "notices")
+    private nonisolated static let volumeKey = "volume"
+
+    /// Nil until the first look, so that the disks that are connected at launch are not told.
+    private var known: Set<String>?
+    /// What the last look was based on. The diagnosis only runs again when this changes.
+    private var basis: [String]?
+
+    static var isEnabled: Bool { UserDefaults.standard.object(forKey: SettingKey.connectionNotices) as? Bool ?? true }
+
+    /// Must be called before the launch is finished, so that a click that starts the app arrives.
+    func start() { UNUserNotificationCenter.current().delegate = self }
+
+    func look(_ volumes: [VolumeInfo], history: [BenchmarkResult]) {
+        let now = volumes.filter { $0.kind == .external }.map {
+            [$0.path, $0.uuid ?? "", $0.link?.name ?? "", $0.usb?.linkBitsPerSecond.map { String($0) } ?? ""].joined(separator: "|")
+        }
+        guard now != basis else { return }
+        basis = now
+        let due = ConnectionNotices.due(volumes, history: history, known: known)
+        // What no longer applies is taken back.
+        let over = (known ?? []).subtracting(due.known)
+        if !over.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: Array(over)) }
+        known = due.known
+        guard Self.isEnabled else { return }
+        for n in due.notices { post(n) }
+    }
+
+    func post(_ notice: ConnectionNotices.Notice) {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.subtitle = notice.volumeName
+        content.body = notice.detail
+        content.userInfo = [Self.volumeKey: notice.volumeID]
+        let key = notice.key
+        Task {
+            let center = UNUserNotificationCenter.current()
+            do {
+                guard try await center.requestAuthorization(options: [.alert]) else { return }
+                try await center.add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
+            } catch {
+                Self.log.error("The notification could not be sent: \(error)")
+            }
+        }
+    }
+
+    /// Whether the user turned the notifications of Diskeed off in System Settings.
+    static func isDenied() async -> Bool { await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied }
+
+    // Shown as a banner even while Diskeed is in front: the disk was just connected, and the page may show something else.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions { [.banner, .list] }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let volume = response.notification.request.content.userInfo[Self.volumeKey] as? String else { return }
+        await MainActor.run { AppModel.shared.showVolume(volume) }
+    }
+}

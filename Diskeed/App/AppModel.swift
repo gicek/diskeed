@@ -173,6 +173,7 @@ final class AppModel {
                     if case .volume(let id) = self.page, !v.contains(where: { $0.id == id }) { self.page = .section(.overview) }
                     if self.ports != p { self.ports = p }
                     if self.networks != n { self.networks = n }
+                    ConnectionNotifier.shared.look(v, history: self.benchmarks.results)
                     // Something was mounted or unmounted in the meantime.
                     if self.needsRefresh { self.needsRefresh = false; self.refreshHardware() }
                 }
@@ -199,6 +200,8 @@ final class AppModel {
         showTransfer(.own)
     }
     func showTransfer(_ tab: TransferTab) { transferTab = tab; page = .section(.transfer) }
+    /// Opens the page of a disk, from a notification. A disk that is gone by now leads to the overview.
+    func showVolume(_ id: String) { page = .volume(id); openMain?(); NSApp.activate(); refreshHardware() }
     private func activate(_ section: AppSection) { page = .section(section); openMain?(); NSApp.activate() }
     /// Opens the main window, even when only the menu bar item is left. Set by the scene.
     @ObservationIgnored var openMain: (() -> Void)?

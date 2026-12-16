@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         UpdateController.shared.start()
+        ConnectionNotifier.shared.start()
         noteLaunchEvent(); finishedLaunching = true
         let menuBarItem = UserDefaults.standard.object(forKey: SettingKey.menuBar) as? Bool ?? true
         if LaunchPolicy.showsMainWindow(byRequest: launchedByRequest, atLogin: launchedAtLogin, menuBarItem: menuBarItem) {

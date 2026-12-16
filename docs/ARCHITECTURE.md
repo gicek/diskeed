@@ -73,6 +73,8 @@ The values come from the disk's latest benchmark over the same link, or from typ
 
 An actual speed of at least 70% of the expected speed is normal, and below 40% it is clearly low. `Diagnosis` then looks for causes: small files, a slower source or target, a full write cache, other programs, a USB 2.0 link, BOT instead of UASP, a hub, the cable, or heat. For Finder copies, small and large files are judged separately, because Finder's own work dominates small files.
 
+A finding states what a change would gain where numbers exist. A benchmark records the port and the link, so the fastest result of the same disk over another link tells what it reached before. Without one, the typical values of the links are compared. This only counts if the current link cannot carry that speed, since the disk itself may otherwise have become slower. For small files, the time of the same data as one archive comes from the estimate, without the time to pack. `ConnectionNotices` picks the findings that another cable or port would fix and tells each of them once per connection. `ConnectionNotifier` in the app sends them.
+
 ## Finder copies
 
 Finder publishes a `Progress` for each item it copies, visible only to subscribers of that item or its parent folder. `FinderWatcher` therefore uses FSEvents to learn where files appear in the home folder, `/Users/Shared`, `/Applications` and writable volumes, and subscribes there. Busy folders in `~/Library` are excluded. Subscribing during a copy also works.

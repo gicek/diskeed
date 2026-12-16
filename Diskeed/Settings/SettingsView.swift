@@ -114,6 +114,8 @@ private struct GeneralSettings: View {
     @AppStorage(SettingKey.menuBar) private var menuBar = true
     @AppStorage(SettingKey.menuBarDisk) private var menuBarDisk = false
     @AppStorage(SettingKey.menuBarTransfer) private var menuBarTransfer = true
+    @AppStorage(SettingKey.connectionNotices) private var connectionNotices = true
+    @State private var noticesDenied = false
     @State private var login = LoginItem.isEnabled
     @State private var loginError: String?
 
@@ -156,6 +158,16 @@ private struct GeneralSettings: View {
                 Text("A transfer takes the place of the throughput while it runs.").font(.caption).foregroundStyle(.secondary)
             }
         }
+        Section("Notifications") {
+            Toggle(isOn: $connectionNotices) {
+                Text("Notify when a disk is connected slower than it could be")
+                Text("For example through a cable that only carries USB 2.0, or slower than in an earlier benchmark.")
+            }
+            if connectionNotices, noticesDenied {
+                Text("Notifications of Diskeed are turned off in System Settings.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task { noticesDenied = await ConnectionNotifier.isDenied() }
         Section("Permissions") {
             LabeledContent {
                 HStack {

@@ -44,6 +44,7 @@ Finder, permissions and hardware need manual checks with `make run`. Choose thos
 - **Finder copies**: drag and drop, copy and paste, several items, and canceling
 - **Finder menu**: every command, with Diskeed running and not running
 - **Permissions**: Full Disk Access before and after it is granted
+- **Notifications**: a USB 3 disk on a USB 2.0 cable, the permission prompt, a click on the notification, and the setting turned off. `-debugNotice YES` sends a sample
 - **Eject**: while a disk is being scanned or analyzed
 - **Interface**: light and dark appearance, at the minimum window size, in all languages
 

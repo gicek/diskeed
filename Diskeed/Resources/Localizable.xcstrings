@@ -2693,6 +2693,22 @@
         }
       }
     },
+    "For example through a cable that only carries USB 2.0, or slower than in an earlier benchmark." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如数据线只支持 USB 2.0，或比以前测速时的连接慢。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如連接線僅支援 USB 2.0，或比先前測速時的連線慢。"
+          }
+        }
+      }
+    },
     "Full Disk Access" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3681,6 +3697,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提示"
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        }
+      }
+    },
+    "Notifications of Diskeed are turned off in System Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diskeed 的通知已在“系统设置”中关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diskeed 的通知已在「系統設定」中關閉。"
+          }
+        }
+      }
+    },
+    "Notify when a disk is connected slower than it could be" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁盘的连接速度低于应有水平时通知我"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟的連線速度低於應有水準時通知我"
           }
         }
       }
