@@ -14,10 +14,12 @@ struct Command {
     private let values: [String]
     private let options: Set<String>
 
+    /// What begins with two dashes is an option. After a bare `--`, everything is a value, so that such a name can be a path.
     init(_ arguments: [String]) {
         name = arguments.first
-        values = arguments.dropFirst().filter { !$0.hasPrefix("--") }
-        options = Set(arguments.dropFirst().filter { $0.hasPrefix("--") })
+        let rest = arguments.dropFirst(), end = rest.firstIndex(of: "--") ?? rest.endIndex
+        values = rest[..<end].filter { !$0.hasPrefix("--") } + rest[end...].dropFirst()
+        options = Set(rest[..<end].filter { $0.hasPrefix("--") })
     }
 
     func run() {
@@ -34,31 +36,47 @@ struct Command {
             copy()
         case "verify": check(values: 2...2, options: ["--checksums"]); verify()
         case "checksums": check(values: 1...Int.max); checksums()
+        case nil, "help": print(Self.usageText)
         default: usage()
         }
     }
 
+    private static let usageText =
+        """
+        Usage: diskeed-cli <command>
+          ports                              ports, cables and devices
+          volumes                            volumes, protocols and links
+          activity                           live throughput for 5 seconds
+          finder                             watch Finder copies (Ctrl-C to stop)
+          info <item>...                     size, content types and largest items
+          scan <folder> [--watch]            used space of a folder
+          bench <volume> [GB] [sustained GB] benchmark a disk
+          copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files] [--keep-system-files]
+          verify <original> <copy>           compare a file or folder with its copy
+          verify --checksums <list> <folder> check the files of a folder against a list of checksums
+          checksums <item>...                print SHA-256 checksums, as shasum reads them
+        A path that begins with two dashes follows a single --.
+        """
+
+    /// A wrong command line. The usage goes to the standard error, so that it never ends up in saved output.
     private func usage() -> Never {
-        print(
-            """
-            Usage: diskeed-cli <command>
-              ports                              ports, cables and devices
-              volumes                            volumes, protocols and links
-              activity                           live throughput for 5 seconds
-              finder                             watch Finder copies (Ctrl-C to stop)
-              info <item>...                     size, content types and largest items
-              scan <folder> [--watch]            used space of a folder
-              bench <volume> [GB] [sustained GB] benchmark a disk
-              copy <source>... <folder> [--verify] [--overwrite | --skip] [--no-metadata-files] [--keep-system-files]
-              verify <original> <copy>           compare a file or folder with its copy
-              verify --checksums <list> <folder> check the files of a folder against a list of checksums
-              checksums <item>...                print SHA-256 checksums, as shasum reads them
-            """)
+        note(Self.usageText)
         exit(64)
     }
 
+    /// Runs `body` while Ctrl-C calls `cancel` instead of ending the tool, so that temporary files are removed and the
+    /// result so far is still printed.
+    private func interruptible<R>(_ cancel: @escaping @Sendable () -> Void, _ body: () throws -> R) rethrows -> R {
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupt.setEventHandler(handler: cancel)
+        interrupt.resume()
+        defer { interrupt.cancel() }
+        return try body()
+    }
+
     private func fail(_ message: String) -> Never {
-        FileHandle.standardError.write(Data("error: \(message)\n".utf8))
+        note("error: \(message)")
         exit(1)
     }
 
@@ -67,9 +85,9 @@ struct Command {
         if !count.contains(values.count) || !options.isSubset(of: known) { usage() }
     }
 
-    private func number(_ index: Int, default fallback: Int64) -> Int64 {
+    private func number(_ index: Int, default fallback: Int64, atLeast: Int64 = 0) -> Int64 {
         guard values.indices.contains(index) else { return fallback }
-        guard let n = Int64(values[index]), (0...10_000).contains(n) else { usage() }
+        guard let n = Int64(values[index]), (atLeast...10_000).contains(n) else { usage() }
         return n
     }
 
@@ -126,7 +144,9 @@ struct Command {
     // MARK: Content
 
     private func info() {
-        let job = FolderInfo(paths: values.map(absolute))
+        let paths = values.map(absolute)
+        for p in paths where (try? FileManager.default.attributesOfItem(atPath: p)) == nil { fail("“\(p)” was not found.") }
+        let job = FolderInfo(paths: paths)
         job.run()
         let s = job.summary
         print("\(Fmt.bytes(s.allocated)) on disk, \(Fmt.bytes(s.logical)) of content")
@@ -138,7 +158,7 @@ struct Command {
 
     private func scan() {
         guard let scanner = SpaceScanner(root: DataVolume.scanRoot(absolute(values[0]))) else { fail("The folder could not be opened.") }
-        _ = scanner.scan()
+        guard interruptible({ scanner.cancel() }, { scanner.scan() }) else { fail("The scan did not finish.") }
         @Sendable func show() {
             let p = scanner.progress
             print("\(Fmt.bytes(p.allocated))  \(p.files) files, \(p.directories) folders, \(p.denied) unreadable, \(seconds(p.seconds))")
@@ -154,9 +174,11 @@ struct Command {
 
     private func bench() {
         guard let volume = VolumeInspector.volume(for: absolute(values[0])) else { fail("The volume was not found.") }
-        let size = max(1, number(1, default: 1)), sustained = number(2, default: 0)
+        let size = number(1, default: 1, atLeast: 1), sustained = number(2, default: 0)
         do {
-            let r = try Benchmark(volume: volume, size: size << 30, sustainedBytes: sustained * 1_000_000_000) { _ in }.run()
+            let benchmark = Benchmark(volume: volume, size: size << 30, sustainedBytes: sustained * 1_000_000_000) { _ in }
+            // Ctrl-C would otherwise leave the test files on the disk.
+            let r = try interruptible({ benchmark.cancel() }, benchmark.run)
             print("\(volume.name) · \(LinkInfo.displayName(r.linkName))")
             print("  sequential   \(rates(r.seqRead, r.seqWrite))")
             print(
@@ -199,7 +221,7 @@ struct Command {
         let plan = CopyPlanner.plan(
             sources: paths.dropLast(), destination: paths[paths.count - 1], volumes: VolumeInspector.all(),
             systemFiles: options.contains("--keep-system-files") ? .keep : .automatic)
-        for w in plan.warnings { print("warning: \(w)") }
+        for w in plan.warnings { note("warning: \(w)") }
         if let v = plan.targetVolume, let f = Diagnosis.format(plan, target: BenchmarkHistory().profile(v)) { show([f]) }
         guard plan.isReady else { fail(plan.problems.isEmpty ? "There is nothing to copy." : plan.problems.joined(separator: "\n       ")) }
         print("\(plan.files.count) files, \(Fmt.bytes(plan.totalBytes)), \(plan.conflicts) with the same name")
@@ -218,13 +240,7 @@ struct Command {
         let policy: ConflictPolicy = options.contains("--overwrite") ? .overwrite : options.contains("--skip") ? .skip : .smart
         let engine = CopyEngine(
             plan: plan, policy: policy, verify: options.contains("--verify"), metadataFiles: !options.contains("--no-metadata-files"))
-        // Ctrl-C ends the copy in order: unfinished temporary files are removed and the result is still printed.
-        signal(SIGINT, SIG_IGN)
-        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
-        interrupt.setEventHandler { engine.cancel() }
-        interrupt.resume()
-        let s = engine.run()
-        interrupt.cancel()
+        let s = interruptible({ engine.cancel() }, engine.run)
         let resumed = s.resumed > 0 ? ", \(Fmt.bytes(s.resumed)) kept from an interrupted copy" : ""
         print(
             "\(s.phase.title): \(Fmt.bytes(s.written)) written in \(seconds(s.copyElapsed)), average \(Fmt.rate(s.averageRate))\(resumed)")
@@ -237,22 +253,15 @@ struct Command {
                 plan.histogram, from: history.profile(source), to: history.profile(target), sameDisk: plan.sameDisk)
             show(Diagnosis.transfer(.init(plan: plan, estimate: estimate, status: s)))
         }
-        for f in s.failures { FileHandle.standardError.write(Data("failed: \(f)\n".utf8)) }
+        for f in s.failures { note("failed: \(f)") }
         if let f = s.fatal { fail(f) }
         exit(s.phase == .finished && s.failures.isEmpty ? 0 : 1)
     }
 
     // MARK: Verification
 
-    /// Blocks until the end. Ctrl-C ends it in order, and the result so far is still printed.
-    private func run(_ verifier: Verifier) -> VerifyStatus {
-        signal(SIGINT, SIG_IGN)
-        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
-        interrupt.setEventHandler { verifier.cancel() }
-        interrupt.resume()
-        defer { interrupt.cancel() }
-        return verifier.run()
-    }
+    /// Blocks until the end.
+    private func run(_ verifier: Verifier) -> VerifyStatus { interruptible({ verifier.cancel() }, verifier.run) }
 
     private func note(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 
