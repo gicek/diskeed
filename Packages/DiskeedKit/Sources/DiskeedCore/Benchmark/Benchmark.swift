@@ -235,7 +235,8 @@ public final class Benchmark: Sendable {
         ticker.schedule(deadline: .now() + 0.1, repeating: 0.1)
         ticker.setEventHandler { [self] in
             let d = done.current
-            if !finished.current { emit(.seqRead, Double(d) / Double(size), Double(d) / (now() - start)) }
+            // Under the lock, so that no progress follows the final result.
+            finished.withLock { if !$0 { emit(.seqRead, Double(d) / Double(size), Double(d) / (now() - start)) } }
         }
         ticker.resume()
         runThreads(4) { [self] _ in
