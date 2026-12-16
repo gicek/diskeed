@@ -160,11 +160,13 @@ private struct VerifyResultView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .lastTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label(s.phase.title, systemImage: symbol).font(.headline).foregroundStyle(color)
-                            if s.isActive {
-                                BigRate(value: s.rate, size: 56)
-                            } else {
-                                Text(headline(v.mode)).font(.largeTitle.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
+                            PhaseLabel(title: s.phase.title, symbol: symbol, color: color)
+                            Headline {
+                                if s.isActive {
+                                    BigRate(value: s.rate, size: 56)
+                                } else {
+                                    Text(headline(v.mode)).font(.largeTitle.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
+                                }
                             }
                         }
                         Spacer()

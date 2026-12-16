@@ -336,12 +336,14 @@ private struct RunningView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .lastTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label(s.paused ? String(localized: "Paused") : s.phase.title, systemImage: phaseSymbol).font(.headline)
-                                .foregroundStyle(phaseColor)
-                            if cloned, !s.isActive {
-                                Text("\(s.cloned) files cloned").font(.largeTitle.weight(.semibold))
-                            } else {
-                                BigRate(value: s.isActive ? s.rate : s.averageRate, size: 56)
+                            PhaseLabel(
+                                title: s.paused ? String(localized: "Paused") : s.phase.title, symbol: phaseSymbol, color: phaseColor)
+                            Headline {
+                                if cloned, !s.isActive {
+                                    Text("\(s.cloned) files cloned").font(.largeTitle.weight(.semibold))
+                                } else {
+                                    BigRate(value: s.isActive ? s.rate : s.averageRate, size: 56)
+                                }
                             }
                         }
                         Spacer()

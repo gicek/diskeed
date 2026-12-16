@@ -181,6 +181,31 @@ struct BigRate: View {
     }
 }
 
+/// The phase above the main line of a result card. Symbols differ in height, so the symbol gets a fixed space.
+struct PhaseLabel: View {
+    let title: String, symbol: String, color: Color
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol).frame(width: 18, height: 18)
+        }
+        .font(.headline).foregroundStyle(color)
+    }
+}
+
+/// The main line of a result card: the rate while the work runs, a sentence afterwards. It always takes the height of the
+/// rate, so that the card does not move when one replaces the other.
+struct Headline<Content: View>: View {
+    var size: CGFloat = 56
+    @ViewBuilder let content: Content
+    var body: some View {
+        // An overlay cannot change the size, whatever it holds.
+        BigRate(value: 0, size: size).hidden().frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) { content }
+    }
+}
+
 struct Stat: View {
     let label: LocalizedStringKey, value: String; var note: String?
     var body: some View {
