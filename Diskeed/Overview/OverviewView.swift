@@ -7,8 +7,10 @@ struct OverviewView: View {
     var body: some View {
         // The overview lists problems only. General notes are on the page of the disk.
         let issues = model.volumes.flatMap { v in
-            Diagnosis.volume(v, port: model.port(v)).filter { $0.level.rawValue >= Finding.Level.warning.rawValue }
-                .map { Finding($0.level, Fmt.labeled(v.name, $0.title), $0.detail, kind: $0.kind) }
+            Diagnosis.volume(v, port: model.port(v), history: model.benchmarks.results).filter {
+                $0.level.rawValue >= Finding.Level.warning.rawValue
+            }
+            .map { Finding($0.level, Fmt.labeled(v.name, $0.title), $0.detail, kind: $0.kind) }
         }
         Page {
             Card(padding: 22) {

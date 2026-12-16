@@ -6,6 +6,8 @@ public struct BenchmarkResult: Codable, Identifiable, Hashable, Sendable {
     public var volumeKey = ""
     public var volumeName = ""
     public var linkName = ""
+    /// The port the disk was connected to, such as "Port-USB-C@3". Older results do not have it.
+    public var portKey: String?
     public var testBytes: Int64 = 0
     public var seqRead = 0.0, seqWrite = 0.0
     /// Random 4 KiB access, in operations per second. Q means 16 parallel requests.
@@ -150,7 +152,7 @@ public final class Benchmark: Sendable {
         defer { try? FileManager.default.removeItem(atPath: dir) }
 
         result.withLock {
-            $0.volumeKey = volume.profileKey; $0.volumeName = volume.name
+            $0.volumeKey = volume.profileKey; $0.volumeName = volume.name; $0.portKey = volume.portKey
             $0.linkName = volume.link?.name ?? volume.protocolName; $0.testBytes = size
         }
         let file = dir + "/test.bin"

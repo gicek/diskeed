@@ -82,6 +82,12 @@ public enum Fmt {
 
     public static func percent(_ fraction: Double) -> String { fraction.formatted(.percent.precision(.fractionLength(0))) }
 
+    /// How many times as much, such as "2.4" or "12". From 10, the decimal says nothing.
+    public static func factor(_ ratio: Double) -> String {
+        guard ratio.isFinite, ratio > 0 else { return "—" }
+        return ratio < 9.95 ? ratio.formatted(.number.precision(.fractionLength(1))) : count(Int(ratio.rounded()))
+    }
+
     /// A part of a whole. Small parts do not turn into 0%.
     public static func share(_ fraction: Double) -> String {
         fraction > 0 && fraction < 0.01 ? "<" + percent(0.01) : percent(min(1, fraction))

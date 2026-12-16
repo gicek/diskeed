@@ -89,6 +89,7 @@ struct Command {
 
     private func volumes() {
         let ports = PortInspector.ports(), volumes = VolumeInspector.all(), networks = NetworkInspector().links(volumes)
+        let history = BenchmarkHistory()
         for v in volumes {
             let space = "\(Fmt.bytes(v.used)) of \(Fmt.bytes(v.total))"
             print("● \(v.name) [\(v.path)] \(v.kind.rawValue) \(v.fileSystemName), cluster \(v.blockSize), \(space)")
@@ -101,7 +102,7 @@ struct Command {
                 }
                 print("    network \(n.interface) to \(n.server), \(list(facts.compactMap { $0 }))")
             }
-            show(Diagnosis.volume(v, port: ports.first { $0.key == v.portKey }))
+            show(Diagnosis.volume(v, port: ports.first { $0.key == v.portKey }, history: history.results))
         }
     }
 

@@ -61,6 +61,28 @@
         }
       }
     },
+    "%@ typically allows about %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ typically allows about %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 通常能达到约 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 通常可達約 %2$@。"
+          }
+        }
+      }
+    },
     "%@: %@" : {
       "localizations" : {
         "en" : {
@@ -447,6 +469,50 @@
         }
       }
     },
+    "As one archive, the copy itself would take about %@ instead of about %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As one archive, the copy itself would take about %1$@ instead of about %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打包成一个压缩包后，复制本身约需 %1$@，而现在约需 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打包成一個壓縮檔後，拷貝本身約需 %1$@，而現在約需 %2$@。"
+          }
+        }
+      }
+    },
+    "At %@, over %@, this disk read %@ on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At %1$@, over %2$@, this disk read %3$@ on %4$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%4$@，这块硬盘接在%1$@、通过 %2$@ 读取达到 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%4$@，此磁碟接在%1$@、透過 %2$@ 讀取達到 %3$@。"
+          }
+        }
+      }
+    },
     "Audio" : {
       "localizations" : {
         "zh-Hans" : {
@@ -827,6 +893,22 @@
         }
       }
     },
+    "Faster over another connection" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换一种连接会更快"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換一種連線會更快"
+          }
+        }
+      }
+    },
     "Finder handles about %@ small files per second. This disk can do about %@." : {
       "localizations" : {
         "en" : {
@@ -877,6 +959,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成"
+          }
+        }
+      }
+    },
+    "For these %lld files, that is about %@ instead of %@." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "For this %1$lld file, that is about %2$@ instead of %3$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "For these %1$lld files, that is about %2$@ instead of %3$@."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对这 %1$lld 个文件来说，约需 %2$@，而实际用了 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對這 %1$lld 個檔案來說，約需 %2$@，而實際用了 %3$@。"
           }
         }
       }
@@ -1103,6 +1219,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其他程式正在使用來源磁碟"
+          }
+        }
+      }
+    },
+    "Over %@, it reads %@ now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over %1$@, it reads %2$@ now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在通过 %1$@ 读取为 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在透過 %1$@ 讀取為 %2$@。"
+          }
+        }
+      }
+    },
+    "Over %@, this disk read %@ on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over %1$@, this disk read %2$@ on %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@，这块硬盘通过 %1$@ 读取达到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@，此磁碟透過 %1$@ 讀取達到 %2$@。"
           }
         }
       }
@@ -1481,6 +1641,22 @@
         }
       }
     },
+    "That was about %@ times as fast." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当时的速度约为现在的 %@ 倍。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當時的速度約為現在的 %@ 倍。"
+          }
+        }
+      }
+    },
     "The Mac is hot" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1733,18 +1909,18 @@
         }
       }
     },
-    "The disk reports support for a faster USB version but runs at 480 Mbps. Try another cable that supports USB 3, or another port." : {
+    "The disk reports support for a faster USB version but runs at 480 Mbps." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备报告的规范版本表明它可能支持更高速度，但目前只有 480 Mbps。请换一根支持 USB 3 的数据线，或换一个接口。"
+            "value" : "设备报告的规范版本表明它可能支持更高速度，但目前只有 480 Mbps。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "裝置回報的規格版本表示它可能支援更高速度，但目前只有 480 Mbps。請換一條支援 USB 3 的連接線，或換一個連接埠。"
+            "value" : "裝置回報的規格版本表示它可能支援更高速度，但目前只有 480 Mbps。"
           }
         }
       }
@@ -2235,6 +2411,22 @@
         }
       }
     },
+    "Try another cable that supports USB 3, or another port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请换一根支持 USB 3 的数据线，或换一个接口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請換一條支援 USB 3 的連接線，或換一個連接埠。"
+          }
+        }
+      }
+    },
     "USB 2.0 only (480 Mbps)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2247,6 +2439,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "僅 USB 2.0（480 Mbps）"
+          }
+        }
+      }
+    },
+    "USB 2.0 typically allows about %@, and USB 3 about %@ or more, which is at least %@ times as fast." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 2.0 typically allows about %1$@, and USB 3 about %2$@ or more, which is at least %3$@ times as fast."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 2.0 通常约 %1$@，USB 3 约 %2$@ 或更高，至少是前者的 %3$@ 倍。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 2.0 通常約 %1$@，USB 3 約 %2$@ 或更高，至少是前者的 %3$@ 倍。"
           }
         }
       }
@@ -2311,6 +2525,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請立即拔掉連接線，等連接埠乾燥後再使用。"
+          }
+        }
+      }
+    },
+    "Use the port and the cable of that time again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请换回当时使用的接口和数据线。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請換回當時使用的連接埠和連接線。"
           }
         }
       }

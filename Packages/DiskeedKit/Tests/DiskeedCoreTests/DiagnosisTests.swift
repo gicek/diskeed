@@ -14,12 +14,13 @@ final class DiagnosisTests: XCTestCase {
     }
 
     private func volume(
-        readOnly: Bool = false, available: Int64 = 500, hub: Bool = false, link: LinkInfo? = nil, usb: USBDevice? = nil
+        readOnly: Bool = false, available: Int64 = 500, hub: Bool = false, link: LinkInfo? = nil, usb: USBDevice? = nil,
+        uuid: String? = nil
     ) -> VolumeInfo {
         VolumeInfo(
             path: "/Volumes/X", name: "X", kind: .external, fileSystem: "exfat", total: 1000, available: available, blockSize: 131_072,
             readOnly: readOnly, bsdName: "disk9s1", wholeDisk: "disk9", model: nil, protocolName: "BOT", link: link, portKey: nil,
-            usb: usb, viaHub: hub, uuid: nil)
+            usb: usb, viaHub: hub, uuid: uuid)
     }
 
     private func context(rate: Double, phase: TransferStatus.Phase = .copying, disk: DiskRate? = nil) -> Diagnosis.Context {
@@ -64,13 +65,81 @@ final class DiagnosisTests: XCTestCase {
     }
 
     func testDowngradeNeedsKnownValues() {
-        func device(_ speed: Double?) -> USBDevice {
-            USBDevice(
-                id: 1, name: "", vendor: "", vendorID: nil, productID: nil, linkBitsPerSecond: speed, usbVersion: 0x0320, locationID: 0,
-                portKey: nil, isHub: false, isStorage: true, depth: 0)
-        }
         XCTAssertEqual(Diagnosis.volume(volume(usb: device(480e6)), port: nil).first?.kind, .downgradedToUSB2)
         XCTAssertFalse(Diagnosis.volume(volume(usb: device(nil)), port: nil).contains { $0.kind == .downgradedToUSB2 })
+    }
+
+    private func device(_ speed: Double?) -> USBDevice {
+        USBDevice(
+            id: 1, name: "", vendor: "", vendorID: nil, productID: nil, linkBitsPerSecond: speed, usbVersion: 0x0320, locationID: 0,
+            portKey: nil, isHub: false, isStorage: true, depth: 0)
+    }
+
+    private func bench(_ key: String, link: String, read: Double, port: String? = nil) -> BenchmarkResult {
+        var r = BenchmarkResult()
+        r.volumeKey = key; r.linkName = link; r.seqRead = read; r.portKey = port
+        return r
+    }
+
+    /// A downgrade names what the disk reached before, or else the typical values of both versions.
+    func testDowngradeStatesTheGain() throws {
+        let slow = volume(link: .usb(480e6), usb: device(480e6), uuid: "U")
+        let typical = try XCTUnwrap(Diagnosis.volume(slow, port: nil).first { $0.kind == .downgradedToUSB2 })
+        XCTAssertTrue(typical.detail.contains(Fmt.rate(42e6))); XCTAssertTrue(typical.detail.contains(Fmt.rate(440e6)))
+        XCTAssertTrue(typical.detail.contains(Fmt.factor(440.0 / 42)))
+
+        let history = [
+            bench("U|USB 3.2 Gen 1", link: "USB 3.2 Gen 1", read: 300e6),
+            bench("U|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: 900e6, port: "Port-USB-C@2"),
+            bench("V|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: 2000e6), bench("U|USB 2.0", link: "USB 2.0", read: 30e6),
+        ]
+        let measured = try XCTUnwrap(Diagnosis.volume(slow, port: nil, history: history).first { $0.kind == .downgradedToUSB2 })
+        XCTAssertTrue(measured.detail.contains(Fmt.rate(900e6)), "The fastest result of this disk, not that of another disk")
+        XCTAssertTrue(measured.detail.contains(Fmt.rate(30e6)), "The benchmark over the current link counts before the typical value")
+        XCTAssertTrue(measured.detail.contains(Fmt.factor(30))); XCTAssertTrue(measured.detail.contains("2"), "The port of that time")
+        XCTAssertFalse(measured.detail.contains(Fmt.rate(440e6)))
+        XCTAssertFalse(Diagnosis.volume(slow, port: nil, history: history).contains { $0.kind == .fasterElsewhere }, "Said once")
+    }
+
+    func testFasterOverAnotherConnection() {
+        let fast = bench("U|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: 900e6)
+        func found(_ v: VolumeInfo, _ history: [BenchmarkResult]) -> Finding? {
+            Diagnosis.volume(v, port: nil, history: history).first { $0.kind == .fasterElsewhere }
+        }
+        let gen1 = volume(link: .usb(5e9), uuid: "U")
+        XCTAssertEqual(found(gen1, [fast])?.level, .warning)
+        XCTAssertTrue(found(gen1, [fast])?.detail.contains(Fmt.factor(900.0 / 440)) ?? false, "Against the typical speed of the link")
+        let now = bench("U|USB 3.2 Gen 1", link: "USB 3.2 Gen 1", read: 400e6)
+        XCTAssertTrue(found(gen1, [fast, now])?.detail.contains(Fmt.rate(400e6)) ?? false)
+        XCTAssertNil(found(volume(link: .usb(5e9)), [fast]), "Without a UUID, the disk cannot be recognized")
+        XCTAssertNil(found(volume(link: .usb(5e9), uuid: "V"), [fast]), "Another disk")
+        XCTAssertNil(found(volume(link: .usb(10e9), uuid: "U"), [fast]), "The same link")
+        XCTAssertNil(found(volume(uuid: "U"), [fast]), "Without a link, nothing is known")
+        let slower = bench("U|USB 3.2 Gen 2", link: "USB 3.2 Gen 2", read: 450e6)
+        XCTAssertNil(found(gen1, [slower]), "The current link could carry this, so it is not the limit")
+        let gen2 = bench("U|USB 3.2 Gen 2x2", link: "USB 3.2 Gen 2x2", read: 1300e6)
+        XCTAssertNil(found(volume(link: .usb(10e9), uuid: "U"), [gen2]), "Less than half as fast again is not worth a warning")
+    }
+
+    func testArchiveGain() {
+        let p = SpeedProfile(read: 100e6, write: 100e6, createOverhead: 0.01, openOverhead: 0.002, measured: true)
+        var small = SizeHistogram(), large = SizeHistogram()
+        for _ in 0..<5000 { small.add(20_000) }
+        large.add(10_000_000_000)
+        let slow = SpeedModel.estimate(small, from: p, to: p, sameDisk: false)
+        let packed = Diagnosis.archiveSeconds(slow)
+        XCTAssertNotNil(packed)
+        XCTAssertLessThan(packed ?? .infinity, slow.seconds / 1.5)
+        XCTAssertNil(Diagnosis.archiveSeconds(SpeedModel.estimate(large, from: p, to: p, sameDisk: false)), "One large file gains nothing")
+        var few = SizeHistogram()
+        for _ in 0..<50 { few.add(20_000) }
+        XCTAssertNil(Diagnosis.archiveSeconds(SpeedModel.estimate(few, from: p, to: p, sameDisk: false)), "Less than five seconds saved")
+    }
+
+    func testFactor() {
+        XCTAssertEqual(Fmt.factor(2.04), 2.0.formatted(.number.precision(.fractionLength(1))))
+        XCTAssertEqual(Fmt.factor(9.96), "10"); XCTAssertEqual(Fmt.factor(21.4), "21")
+        XCTAssertEqual(Fmt.factor(0), "—"); XCTAssertEqual(Fmt.factor(.infinity), "—")
     }
 
     func testNearlyFull() {

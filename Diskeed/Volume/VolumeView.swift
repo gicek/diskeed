@@ -7,7 +7,8 @@ struct VolumeView: View {
     let volume: VolumeInfo
 
     var body: some View {
-        let port = model.port(volume), findings = Diagnosis.volume(volume, port: port), bench = model.benchmarks.latest(volume)
+        let port = model.port(volume), findings = Diagnosis.volume(volume, port: port, history: model.benchmarks.results),
+            bench = model.benchmarks.latest(volume)
         Page(maxWidth: 860) {
             HStack(spacing: 20) {
                 VolumeIcon(volume: volume, size: 88)

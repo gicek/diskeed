@@ -5,7 +5,7 @@ public struct Finding: Identifiable, Codable, Hashable, Sendable {
 
     /// What a diagnosis found, independent of the language of its text.
     public enum Kind: String, Codable, Sendable {
-        case downgradedToUSB2, oldProtocol, hub, cableLimit, largeClusters, readOnly, lowSpace
+        case downgradedToUSB2, oldProtocol, hub, cableLimit, largeClusters, readOnly, lowSpace, fasterElsewhere
         case liquid, accessoryBlocked, overcurrent
         case cloned, copiedOnServer, speedNormal, speedLow, speedVeryLow, smallFiles, smallFilesNormal, finderSlow
         case sourceLimits, destinationLimits, sameDisk, cacheFull, sourceBusy, destinationBusy, hot, nearLinkLimit
@@ -48,16 +48,74 @@ public enum Diagnosis {
         return .link
     }
 
-    public static func volume(_ v: VolumeInfo, port: PortInfo?) -> [Finding] {
-        var out: [Finding] = []
-        if let usb = v.usb, usb.mayBeDowngraded {
-            out.append(
-                Finding(
-                    .critical, localized("The disk dropped to USB 2.0"),
-                    localized(
-                        "The disk reports support for a faster USB version but runs at 480 Mbps. Try another cable that supports USB 3, or another port."
-                    ), kind: .downgradedToUSB2))
+    /// The fastest benchmark of the same disk over another link. Only a disk with a volume UUID can be recognized.
+    static func fastestElsewhere(_ v: VolumeInfo, _ history: [BenchmarkResult]) -> BenchmarkResult? {
+        guard v.kind != .network, let uuid = v.uuid else { return nil }
+        return history.filter { $0.volumeKey.hasPrefix(uuid + "|") && $0.volumeKey != v.profileKey && $0.seqRead > 0 }
+            .max { $0.seqRead < $1.seqRead }
+    }
+
+    /// What the disk reached before, as a sentence with the numbers.
+    private static func reached(_ past: BenchmarkResult) -> String {
+        let link = LinkInfo.displayName(past.linkName), rate = Fmt.rate(past.seqRead), date = Fmt.timestamp(past.date)
+        if let port = past.portKey.flatMap(PortInfo.title(key:)) {
+            return localized("At \(port), over \(link), this disk read \(rate) on \(date).")
         }
+        return localized("Over \(link), this disk read \(rate) on \(date).")
+    }
+
+    /// The speed over the current link: the latest benchmark, or else the typical value of the link.
+    private static func current(_ v: VolumeInfo, _ link: LinkInfo, _ history: [BenchmarkResult]) -> (rate: Double, text: String) {
+        if let now = history.last(where: { $0.volumeKey == v.profileKey && $0.seqRead > 0 }) {
+            return (now.seqRead, localized("Over \(link.title), it reads \(Fmt.rate(now.seqRead)) now."))
+        }
+        return (link.practical, localized("\(link.title) typically allows about \(Fmt.rate(link.practical))."))
+    }
+
+    /// A finding that another cable or port would fix, in parts: a notification begins with the advice, because only its
+    /// first lines are on screen.
+    struct ConnectionFinding {
+        let kind: Finding.Kind
+        let level: Finding.Level
+        let title: String
+        /// What is known, with the numbers.
+        let facts: [String]
+        let advice: String
+
+        var finding: Finding { Finding(level, title, Fmt.sentences(facts + [advice]), kind: kind) }
+    }
+
+    static func connection(_ v: VolumeInfo, history: [BenchmarkResult]) -> ConnectionFinding? {
+        let past = fastestElsewhere(v, history)
+        if let usb = v.usb, usb.mayBeDowngraded {
+            var facts = [localized("The disk reports support for a faster USB version but runs at 480 Mbps.")]
+            if let link = v.link, let past, past.seqRead > link.ceiling {
+                let now = current(v, link, history)
+                facts += [reached(past), now.text, localized("That was about \(Fmt.factor(past.seqRead / now.rate)) times as fast.")]
+            } else if let slow = LinkInfo.usb(480e6), let fast = LinkInfo.usb(5e9) {
+                facts.append(
+                    localized(
+                        "USB 2.0 typically allows about \(Fmt.rate(slow.practical)), and USB 3 about \(Fmt.rate(fast.practical)) or more, which is at least \(Fmt.factor(fast.practical / slow.practical)) times as fast."
+                    ))
+            }
+            return ConnectionFinding(
+                kind: .downgradedToUSB2, level: .critical, title: localized("The disk dropped to USB 2.0"), facts: facts,
+                advice: localized("Try another cable that supports USB 3, or another port."))
+        }
+        // Only if the current link cannot carry that speed. Otherwise the disk itself may have become slower.
+        guard let link = v.link, let past, past.seqRead > link.ceiling else { return nil }
+        let now = current(v, link, history)
+        guard past.seqRead >= now.rate * 1.5 else { return nil }
+        return ConnectionFinding(
+            kind: .fasterElsewhere, level: .warning, title: localized("Faster over another connection"),
+            facts: [reached(past), now.text, localized("That was about \(Fmt.factor(past.seqRead / now.rate)) times as fast.")],
+            advice: localized("Use the port and the cable of that time again."))
+    }
+
+    /// - Parameter history: Saved benchmarks. They tell what the disk reached over another link.
+    public static func volume(_ v: VolumeInfo, port: PortInfo?, history: [BenchmarkResult] = []) -> [Finding] {
+        var out: [Finding] = []
+        if let c = connection(v, history: history) { out.append(c.finding) }
         if v.protocolName == "BOT", (v.link?.bitsPerSecond ?? 0) >= 5e9 {
             out.append(
                 Finding(
@@ -205,7 +263,9 @@ public enum Diagnosis {
 
         let time = s.bucketSeconds.reduce(0, +)
         let share = done && time > 0 ? (s.bucketSeconds[0] + s.bucketSeconds[1]) / time : c.estimate.smallFileShare
-        if share > 0.4, let f = smallFiles(c.plan.histogram, total: c.plan.totalBytes, share: share, done: done) { out.append(f) }
+        if share > 0.4, let f = smallFiles(c.plan.histogram, total: c.plan.totalBytes, share: share, done: done, estimate: c.estimate) {
+            out.append(f)
+        }
 
         // Small files mostly cost time for creating and closing them. Without enough reading and writing, this says nothing.
         if s.readSeconds + s.writeSeconds > max(1, s.copyElapsed * 0.5), !c.plan.sameDisk {
@@ -275,9 +335,13 @@ public enum Diagnosis {
             )
             if perFile > fair * 1.5 {
                 let advice = localized("This does not have to be the fault of the disk. A new transfer in Diskeed is usually faster.")
+                let gain = localized(
+                    "For these \(Int(phases.smallItems)) files, that is about \(Fmt.duration(fair * phases.smallItems)) instead of \(Fmt.duration(phases.smallSeconds))."
+                )
                 out.append(
                     Finding(
-                        .info, localized("Finder is slow with small files"), Fmt.sentences([text, basis(e), advice]), kind: .finderSlow))
+                        .info, localized("Finder is slow with small files"), Fmt.sentences([text, basis(e), gain, advice]),
+                        kind: .finderSlow))
             } else {
                 out.append(
                     Finding(
@@ -318,17 +382,35 @@ public enum Diagnosis {
             : localized("Estimated from typical values. A benchmark makes this more precise.")
     }
 
-    private static func smallFiles(_ h: SizeHistogram, total: Int64, share: Double, done: Bool) -> Finding? {
+    /// How long the copy would take if the files were one archive, when that saves at least a third and five seconds.
+    /// Packing takes time as well, which depends on the source and is not part of this.
+    static func archiveSeconds(_ e: TransferEstimate) -> Double? {
+        guard e.bandwidth > 0, e.bandwidth.isFinite else { return nil }
+        let packed = Double(e.totalBytes) / e.bandwidth + e.perFile
+        return e.seconds >= packed * 1.5 && e.seconds - packed >= 5 ? packed : nil
+    }
+
+    /// - Parameter estimate: The expected time of the copy in Diskeed. Without it, the advice has no numbers.
+    private static func smallFiles(
+        _ h: SizeHistogram, total: Int64, share: Double, done: Bool, estimate: TransferEstimate? = nil
+    ) -> Finding? {
         let count = h.counts[0] + h.counts[1], bytes = h.bytes[0] + h.bytes[1]
         guard count > 100, total > 0 else { return nil }
         let data = Fmt.share(Double(bytes) / Double(total)), time = Fmt.share(share)
+        let advice =
+            estimate.flatMap { e in
+                archiveSeconds(e).map {
+                    localized(
+                        "As one archive, the copy itself would take about \(Fmt.duration($0)) instead of about \(Fmt.duration(e.seconds)).")
+                }
+            } ?? localized("Packing them into one archive first is much faster.")
         return Finding(
             .info, localized("Small files slow down the copy"),
             Fmt.sentences([
                 done
                     ? localized("\(count) files below 1 MB hold \(data) of the data but took \(time) of the time.")
                     : localized("\(count) files below 1 MB hold \(data) of the data but will probably take \(time) of the time."),
-                localized("Packing them into one archive first is much faster."),
+                advice,
             ]), kind: .smallFiles)
     }
 
