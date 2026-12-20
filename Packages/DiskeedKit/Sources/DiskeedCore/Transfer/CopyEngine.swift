@@ -25,7 +25,9 @@ public final class CopyEngine: @unchecked Sendable {
     private let isSMB: Bool
     private let copiesOnServer: Bool
     /// Learn unsupported operations once per job, rather than sending two failed requests for each file.
-    private let reserveNames = Locked(false)
+    enum Publication { case exclusive, hardLink, reservation }
+    private let publication = Locked(Publication.exclusive)
+    private var freshFolder: String?
     /// Many SMB servers accept permissions without storing them. Nil until the first file shows it.
     private let keepsPermissions = Locked<Bool?>(nil)
     private let state = Locked(TransferStatus())
@@ -207,7 +209,11 @@ public final class CopyEngine: @unchecked Sendable {
             defer { state.withLock { $0.foldersDone += 1 } }
             if isBlocked(d.relative) { continue }
             let path = target(d.relative)
-            if mkdir(path, 0o700) == 0 { created.withLock { _ = $0.insert(d.relative) }; continue }
+            if mkdir(path, 0o700) == 0 {
+                if isSMB && plan.directories.count == 1 { freshFolder = path }
+                created.withLock { _ = $0.insert(d.relative) }
+                continue
+            }
             let code = errno
             var st = stat()
             if code == EEXIST, lstat(path, &st) == 0 {
@@ -311,28 +317,78 @@ public final class CopyEngine: @unchecked Sendable {
         if splitsMetadata, omitsMetadata || !SplitMetadata.isWorthKeeping(path) { unlink(Self.sidecar(of: path)) }
     }
 
+    private func singleSMBParent(_ files: [CopyItem]) throws -> Bool {
+        guard isSMB, files.count >= 128 else { return false }
+        let parent = (files[0].relative as NSString).deletingLastPathComponent
+        for (index, item) in files.enumerated() {
+            if index % 4096 == 0 { try gate() }
+            guard item.kind == .file, item.size < Self.smallLimit,
+                (item.relative as NSString).deletingLastPathComponent == parent
+            else { return false }
+        }
+        return true
+    }
+
+    private func staging(_ files: [CopyItem]) -> [SMBStaging] {
+        guard let parent = freshFolder, !splitsMetadata, plan.sources.count == 1,
+            files.count == plan.files.count, policy == .smart, !plan.mayClone,
+            (target(files[0].relative) as NSString).deletingLastPathComponent == parent,
+            parent.utf8.count + 128 < Int(PATH_MAX)
+        else { return [] }
+        let dirs = SMBStaging.prepare(in: parent)
+        guard let first = dirs.first else { return [] }
+        // Test cross-directory publication before routing any user data through these folders.
+        let src = first.path + "/" + Self.temporaryName(network: true)
+        let dst = parent + "/" + Self.temporaryName(network: true)
+        let fd = open(src, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        if fd >= 0 {
+            defer { close(fd) }
+            do {
+                try Self.publish(src, to: dst, learned: publication)
+                if matchesSingleFile(fd, dst, requireEmpty: true), unlink(dst) == 0 { return dirs }
+            } catch {
+                if matchesSingleFile(fd, src, requireEmpty: true) { unlink(src) }
+            }
+        }
+        dirs.forEach { $0.removeIfEmpty() }
+        return []
+    }
+
     private func copyPooled(_ files: [CopyItem]) throws {
         guard !files.isEmpty else { return }
         let network = isNetwork || plan.sourceVolume?.kind == .network
         let rotational = plan.sourceVolume?.rotational == true || plan.targetVolume?.rotational == true
+        let flat = rotational ? false : try singleSMBParent(files)
+        let dirs = flat ? staging(files) : []
+        defer { dirs.forEach { $0.removeIfEmpty() } }
+        var depth = SMBDepth()
         var policy = WorkerPolicy(network: network, rotational: rotational, sameDisk: plan.sameDisk)
         var offset = 0
         let window = network ? 48 : 128
         let probe = files.count >= window * 3 && !plan.mayClone
         while offset < files.count {
             try gate()
-            let length = !probe || policy.settled ? files.count - offset : window
-            let start = offset, workers = min(policy.workers, length)
+            let remaining = files.count - offset
+            let length = flat ? min(64, remaining) : (probe && !policy.settled ? window : remaining)
+            let stages = dirs.allSatisfy { $0.isOriginal } ? dirs : []
+            let timings = flat ? Locked((count: 0, total: 0.0)) : nil
+            let start = offset, workers = min(flat ? depth.workers : policy.workers, length)
             let batch = files[start..<(start + length)]
             let maxSize = batch.lazy.map(\.size).max() ?? 0
             let bufferSize = min(Self.pooledBuffer, max(64 << 10, Int(maxSize)))
             let before = activeTime(), failures = state.current.failures.count
             try runParallel(length, threads: workers, context: { [AlignedBuffer(bufferSize)] }) { [self] i, buffer in
                 try gate()
-                try copy(files[start + i], buffer, workers: workers)
+                try copy(
+                    files[start + i], buffer, workers: workers, staging: stages.isEmpty ? nil : stages[i % stages.count].path,
+                    timings: timings)
             }
             offset += length
-            if offset < files.count {
+            if let samples = timings?.current {
+                depth.observe(
+                    seconds: activeTime() - before, count: samples.count, latency: samples.total / Double(max(1, samples.count)),
+                    failures: state.current.failures.count - failures)
+            } else if offset < files.count {
                 policy.observe(
                     seconds: activeTime() - before, files: length, bytes: batch.reduce(0) { $0 + $1.size },
                     failures: state.current.failures.count - failures)
@@ -450,7 +506,10 @@ public final class CopyEngine: @unchecked Sendable {
         if splitsMetadata { unlink(Self.sidecar(of: path)) }
     }
 
-    private func copy(_ f: CopyItem, _ buffers: [AlignedBuffer], workers: Int = 1) throws {
+    private func copy(
+        _ f: CopyItem, _ buffers: [AlignedBuffer], workers: Int = 1, staging: String? = nil,
+        timings: Locked<(count: Int, total: Double)>? = nil
+    ) throws {
         let began = now()
         // Reading such a file waits for iCloud. Only plans that found one look, so other copies spend no time on it.
         let downloading = plan.datalessCount > 0 && f.kind == .file && Self.isDataless(f.source)
@@ -484,7 +543,7 @@ public final class CopyEngine: @unchecked Sendable {
             }
             let ns = path as NSString
             // A temporary name of fixed length, since a long file name could exceed 255 bytes.
-            var tmp = ns.deletingLastPathComponent + "/" + Self.temporaryName(network: isNetwork)
+            var tmp = (staging ?? ns.deletingLastPathComponent) + "/" + Self.temporaryName(network: isNetwork)
             temp = tmp
             var clone = false
             var needsUnlock = true
@@ -519,14 +578,19 @@ public final class CopyEngine: @unchecked Sendable {
             removeUselessSidecar(of: tmp)
             // A locked source gives its lock to the copy, which could then not get its name. The lock follows afterwards.
             let lock = needsUnlock ? Self.unlock(tmp) : nil
+            let publishing = timings == nil ? 0 : now()
             if replace {
                 guard rename(tmp, path) == 0 else { throw POSIXFailure("The existing file could not be replaced") }
             } else {
-                if reserveNames.current {
+                let method = publication.current
+                if method == .reservation {
                     try Self.reserveAndPublish(tmp, to: path, network: isSMB)
                 } else {
-                    try Self.publish(tmp, to: path, reserved: reserveNames)
+                    try Self.publish(tmp, to: path, tryRename: method == .exclusive, learned: publication)
                 }
+            }
+            timings?.withLock {
+                $0.count += 1; $0.total += now() - publishing
             }
             temp = nil
             if let lock, lchflags(path, lock) != 0 { state.withLock { $0.metadataWarnings += 1 } }
@@ -569,7 +633,9 @@ public final class CopyEngine: @unchecked Sendable {
     }
 
     /// Use an exclusive commit when another client might create the name during the copy.
-    static func publish(_ tmp: String, to path: String, tryRename: Bool = true, reserved: Locked<Bool>? = nil) throws {
+    static func publish(
+        _ tmp: String, to path: String, tryRename: Bool = true, learned: Locked<Publication>? = nil
+    ) throws {
         if tryRename {
             if renamex_np(tmp, path, UInt32(RENAME_EXCL)) == 0 { return }
             guard errno == ENOTSUP || errno == EINVAL || errno == EOPNOTSUPP else { throw POSIXFailure("The file could not be saved") }
@@ -582,10 +648,11 @@ public final class CopyEngine: @unchecked Sendable {
                 throw POSIXFailure("The file could not be saved", code: code)
             }
             try reserveAndPublish(tmp, to: path, network: fs == FileSystem.smb)
-            reserved?.withLock { $0 = true }
+            learned?.withLock { $0 = .reservation }
             return
         }
         guard unlink(tmp) == 0 else { throw POSIXFailure("The file could not be saved") }
+        learned?.withLock { $0 = .hardLink }
     }
 
     static func reserveAndPublish(_ tmp: String, to path: String, network: Bool = false) throws {

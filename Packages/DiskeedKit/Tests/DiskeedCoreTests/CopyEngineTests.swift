@@ -393,12 +393,15 @@ final class CopyEngineTests: DiskTestCase {
         try write("dst/final", 23)
         let part = tmp + "/dst/part", final = tmp + "/dst/final"
         let original = try Data(contentsOf: URL(fileURLWithPath: final))
+        let method = Locked(CopyEngine.Publication.exclusive)
         for rename in [true, false] {
-            XCTAssertThrowsError(try CopyEngine.publish(part, to: final, tryRename: rename))
+            XCTAssertThrowsError(try CopyEngine.publish(part, to: final, tryRename: rename, learned: method))
+            XCTAssertEqual(method.current, .exclusive)
         }
         XCTAssertThrowsError(try CopyEngine.reserveAndPublish(part, to: final))
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: final)), original)
-        try CopyEngine.publish(part, to: tmp + "/dst/free", tryRename: false)
+        try CopyEngine.publish(part, to: tmp + "/dst/free", tryRename: false, learned: method)
+        XCTAssertEqual(method.current, .hardLink)
         XCTAssertFalse(fm.fileExists(atPath: part))
         XCTAssertTrue(fm.fileExists(atPath: tmp + "/dst/free"))
     }

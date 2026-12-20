@@ -101,6 +101,60 @@ final class NetworkVolumeTests: DiskTestCase {
         assertNoParts()
     }
 
+    func testFlatSMBDepthRespondsToQueueingAndFailures() {
+        var depth = SMBDepth()
+        depth.observe(seconds: 6, count: 64, latency: 0.7, failures: 0)
+        XCTAssertEqual(depth.workers, 10)
+        depth.observe(seconds: 7, count: 64, latency: 1, failures: 0)
+        XCTAssertEqual(depth.workers, 8)
+        depth.observe(seconds: 5, count: 64, latency: 0.6, failures: 0)
+        XCTAssertEqual(depth.workers, 10)
+        depth.observe(seconds: 0.1, count: 2, latency: 0.01, failures: 0)
+        XCTAssertEqual(depth.workers, 10)
+        depth.observe(seconds: 5, count: 64, latency: 1, failures: 1)
+        depth.observe(seconds: 5, count: 64, latency: 0.05, failures: 0)
+        XCTAssertEqual(depth.workers, 5)
+        var fast = SMBDepth()
+        fast.observe(seconds: 1, count: 64, latency: 0.08, failures: 0)
+        XCTAssertEqual(fast.workers, 16)
+    }
+
+    func testStagingSkipsSharedDirectoriesAndLeavesUnexpectedItemsAlone() throws {
+        let parent = tmp + "/dst"
+        XCTAssertEqual(chmod(parent, 0o755), 0)
+        XCTAssertTrue(SMBStaging.prepare(in: parent).isEmpty)
+        XCTAssertEqual(chmod(parent, 0o700), 0)
+        let dirs = SMBStaging.prepare(in: parent)
+        XCTAssertEqual(dirs.count, 4)
+        let first = try XCTUnwrap(dirs.first)
+        let second = dirs[1]
+        let item = first.path + "/unexpected"
+        try Data([1]).write(to: URL(fileURLWithPath: item))
+        try fm.moveItem(atPath: second.path, toPath: second.path + "-saved")
+        try fm.createDirectory(atPath: second.path, withIntermediateDirectories: false)
+        dirs.forEach { $0.removeIfEmpty() }
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: item)), Data([1]))
+        XCTAssertTrue(fm.fileExists(atPath: second.path))
+        XCTAssertFalse(fm.fileExists(atPath: dirs[2].path))
+    }
+
+    func testFlatSMBWindowsVerifyFilesAndPreserveExistingNames() throws {
+        for i in 0..<145 { try write("src/item-\(i)", i * 31) }
+        var p = plan()
+        p.targetVolume = share(tmp + "/dst")
+        let first = CopyEngine(plan: p, verify: true).run()
+        XCTAssertEqual(first.verified, 145)
+        XCTAssertEqual(first.failures, [])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: tmp + "/dst/src").count, 145)
+        try assertIdentical()
+        try write("dst/src/item-0", 3)
+        let next = CopyEngine(plan: p, verify: true).run()
+        XCTAssertEqual(next.skipped, 144)
+        XCTAssertEqual(next.verified, 1)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/dst/src/item-0")).count, 3)
+        assertNoParts()
+    }
+
     func testTemporaryNames() {
         XCTAssertTrue(CopyEngine.temporaryName(network: false).hasPrefix("."))
         XCTAssertFalse(CopyEngine.temporaryName(network: true).hasPrefix("."), "Servers refuse attributes for hidden files")
