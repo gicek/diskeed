@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+  <linearGradient id="chassis" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2A3B5E"/><stop offset="1" stop-color="#0E1830"/>
+  </linearGradient>
+  <linearGradient id="platter" x1="0.2" y1="0" x2="0.8" y2="1">
+    <stop offset="0" stop-color="#4A8FF2"/><stop offset="0.5" stop-color="#2463D2"/><stop offset="1" stop-color="#123C96"/>
+  </linearGradient>
+  <linearGradient id="rim" x1="0.15" y1="0" x2="0.85" y2="1">
+    <stop offset="0" stop-color="#D6E6FF"/><stop offset="0.5" stop-color="#7FA9EE"/><stop offset="1" stop-color="#2C4F95"/>
+  </linearGradient>
+  <radialGradient id="screw" cx="0.35" cy="0.3" r="0.8">
+    <stop offset="0" stop-color="#C9D6EC"/><stop offset="1" stop-color="#5D6F92"/>
+  </radialGradient>
+  <linearGradient id="clamp" x1="0.2" y1="0" x2="0.8" y2="1">
+    <stop offset="0" stop-color="#9DC0F7"/><stop offset="1" stop-color="#3864B4"/>
+  </linearGradient>
+  <linearGradient id="needle" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FF5B4F"/><stop offset="1" stop-color="#E5231A"/>
+  </linearGradient>
+  <linearGradient id="value" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EAF1FF"/>
+  </linearGradient>
+  <clipPath id="disc"><circle cx="512" cy="524" r="458"/></clipPath>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="22"/></filter>
+  <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="16"/><feOffset dy="14"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.45"/></feComponentTransfer>
+    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <filter id="lift" x="-30%" y="-30%" width="160%" height="160%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dy="10"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter></defs>
+  <g filter="url(#drop)">
+    <path d="M305.52 730.48 A292 292 0 1 1 718.48 730.48" fill="none" stroke="#FFFFFF" stroke-opacity="0.30" stroke-width="78" stroke-linecap="round"/>
+    <path d="M305.52 730.48 A292 292 0 1 1 729.00 328.61" fill="none" stroke="url(#value)" stroke-width="78" stroke-linecap="round"/>
+  </g>
+  <g filter="url(#lift)">
+    <path d="M512 524 L661.37 389.50" stroke="url(#needle)" stroke-width="54" stroke-linecap="round"/>
+    <circle cx="512" cy="524" r="60" fill="url(#needle)"/>
+    <circle cx="512" cy="524" r="18" fill="#FFFFFF"/>
+  </g></svg>

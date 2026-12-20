@@ -1,0 +1,14 @@
+// Build settings of all targets. Signing comes from Diskeed.local.xcconfig, if it exists.
+//
+// The default is an ad hoc signature, which works on every Mac. But macOS treats each build as a new app and asks for
+// permissions again. To keep them, copy Diskeed.local.xcconfig.example to Diskeed.local.xcconfig and enter your team.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+// The public half of the EdDSA key that signs updates (SUPublicEDKey). The private half is in the keychain of the
+// person who releases, under the account "ed25519". Sparkle's `generate_keys -p` prints this value, and
+// scripts/release.sh checks that both match. After a change, installed copies reject every update.
+SPARKLE_PUBLIC_ED_KEY = M+ujV4U9U66+vZ7WznIXqax87bNNthJcK9iiknp4UTs=
+
+#include? "Diskeed.local.xcconfig"

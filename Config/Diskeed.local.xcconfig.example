@@ -1,0 +1,17 @@
+// Copy to Diskeed.local.xcconfig, which Git ignores. With a Developer ID certificate:
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = YOURTEAMID
+CODE_SIGN_IDENTITY = Developer ID Application
+PROVISIONING_PROFILE_SPECIFIER =
+
+// Release builds need a secure timestamp, which requires a network connection.
+OTHER_CODE_SIGN_FLAGS[config=Release] = --timestamp
+
+// The notarytool keychain profile that scripts/release.sh uses. The default is "Diskeed", and the environment variable
+// NOTARY_PROFILE takes precedence. Create it with:
+//   xcrun notarytool store-credentials <profile> --apple-id <apple-id> --team-id <team-id>
+// NOTARY_PROFILE = Diskeed
+
+// With an Apple Development certificate, use this instead:
+//   CODE_SIGN_STYLE = Automatic
+//   CODE_SIGN_IDENTITY = Apple Development

@@ -1,0 +1,155 @@
+name: Diskeed
+# Generates Diskeed.xcodeproj, the Info.plist files and the entitlements (make project). Never commit or edit those.
+options:
+  developmentLanguage: en
+  defaultConfig: Debug
+  bundleIdPrefix: com.gicek
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "14.0"
+
+configFiles:
+  Debug: Config/Diskeed.xcconfig
+  Release: Config/Diskeed.xcconfig
+
+fileGroups:
+  - Config
+  - docs
+  - README.md
+  - CONTRIBUTING.md
+
+packages:
+  DiskeedKit:
+    path: Packages/DiskeedKit
+  # The only third-party code, for updates. Raise the version here and in THIRD_PARTY_NOTICES.md together.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+
+settings:
+  base:
+    # Apple silicon only. macOS 26 is the last version for Intel Macs, and none of the hardware reads are tested there.
+    ARCHS: arm64
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    # A warning fails the build, so that make check cannot pass with one. Packages are not affected by this setting:
+    # DiskeedKit states the same in its Package.swift, and Sparkle is built as it comes.
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    GENERATE_INFOPLIST_FILE: NO
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "3"
+  configs:
+    Release:
+      # Leaves out get-task-allow, so that other processes cannot attach to an app with Full Disk Access.
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+
+targets:
+  Diskeed:
+    type: application
+    platform: macOS
+    sources:
+      - path: Diskeed
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+      - package: Sparkle
+      - target: DiskeedFinderExtension
+      - target: diskeed-cli
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    info:
+      path: Diskeed/Info.plist
+      properties:
+        CFBundleDisplayName: Diskeed
+        CFBundleLocalizations: [en, zh-Hans, zh-Hant]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconFile: AppIcon
+        # Finder draws the icon of the app on every volume that the extension registers, in its sidebar. With a symbol
+        # named here it draws the symbol instead, so that disks keep the look of a disk.
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleSymbolName: externaldrive
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "© 2026 gicek"
+        NSRemovableVolumesUsageDescription: Diskeed benchmarks external disks, copies files and counts used space.
+        NSNetworkVolumesUsageDescription: Diskeed benchmarks network volumes, copies files and counts used space.
+        NSDesktopFolderUsageDescription: Diskeed copies files and counts used space.
+        NSDocumentsFolderUsageDescription: Diskeed copies files and counts used space.
+        NSDownloadsFolderUsageDescription: Diskeed copies files and counts used space.
+        # Updates through Sparkle. Both values are built into every release: changing one cuts installed copies off.
+        # Without SUEnableAutomaticChecks, Sparkle asks on the second launch before it checks by itself.
+        SUFeedURL: https://github.com/gicek/diskeed/releases/latest/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.gicek.diskeed
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [diskeed]
+    # Not sandboxed and therefore without entitlements: the app works with disks and folders beyond those picked in a panel.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed
+        PRODUCT_NAME: Diskeed
+
+  DiskeedFinderExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: FinderExtension
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+    info:
+      path: FinderExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Diskeed
+        CFBundleLocalizations: [en, zh-Hans, zh-Hant]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        NSExtension:
+          NSExtensionAttributes: {}
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderSync
+    entitlements:
+      path: FinderExtension/FinderExtension.entitlements
+      properties:
+        # A Finder Sync extension must be sandboxed. Read access tells whether a right-clicked item is a folder.
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed.finder
+        PRODUCT_NAME: DiskeedFinderExtension
+
+  diskeed-cli:
+    type: tool
+    platform: macOS
+    sources:
+      - path: cli
+    dependencies:
+      - package: DiskeedKit
+        product: DiskeedCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gicek.diskeed.cli
+        PRODUCT_NAME: diskeed-cli
+        SKIP_INSTALL: YES
+
+schemes:
+  Diskeed:
+    build:
+      targets:
+        Diskeed: all
+    run:
+      config: Debug
+    archive:
+      config: Release
