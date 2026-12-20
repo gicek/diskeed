@@ -55,7 +55,7 @@ Finder, permissions and hardware need manual checks with `make run`. Choose thos
 - **Concurrent access**: in a temporary directory, pause a transfer and check that both deletion commands refuse its source. After counting files for permanent deletion, replace one with a new file of the same name and confirm that the replacement survives.
 - **Interface**: light and dark appearance, at the minimum window size, in all languages
 
-Use `make stress VOLUME="/Volumes/Test"` for an opt-in check. It writes random data in a fresh test directory on that mount, compares SHA-256 independently and checks repeat handling. The default `smoke` stage copies four files. Set `STAGE` to `small`, `mixed`, `many` or `large` to include each successive stage, up to a 256 MiB file. Successful stages remove their own files. After a failure inspect the reported test folder for leftovers. The test requires at least 2 GiB free.
+Use `make stress VOLUME="/Volumes/Test"` for an opt-in check. It writes random data in a fresh test directory on that mount, compares SHA-256 independently and checks repeat handling. The default `smoke` stage copies four files. Set `STAGE` to `small`, `mixed`, `many` or `large` to include each successive stage, up to a 256 MiB file. Use `STAGE=tree` separately to compare four sibling folders with 32 files of 16 KiB each against the flat `small` workload. Successful stages remove their own files. After a failure inspect the reported test folder for leftovers. The test requires at least 2 GiB free.
 
 Debug builds accept launch arguments that open a given state, such as `-debugSpace <folder>` or `-debugFrom <path> -debugTo <folder>`. `DebugLaunch.swift` lists them. `-AppleLanguages "(zh-Hant)"` starts the app in another language.
 

@@ -101,7 +101,7 @@ test: ## Run the unit tests of DiskeedKit
 # An optimized CLI only. Do not register a development app or its Finder extension.
 STAGE ?= smoke
 export VOLUME STAGE
-stress: project ## Check copies on VOLUME=/Volumes/... up to STAGE=smoke, small, mixed, many or large
+stress: project ## Check copies on VOLUME=/Volumes/... up to STAGE=smoke, small, mixed, many or large, or run tree alone
 	@mkdir -p build
 	xcodebuild -project $(PROJECT) -scheme diskeed-cli -configuration Release -destination 'platform=macOS,arch=arm64' \
 		-derivedDataPath build/stress-dd CODE_SIGNING_ALLOWED=NO -quiet build 2>&1 | $(call STRICT,stress)

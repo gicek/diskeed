@@ -148,8 +148,12 @@ public final class CopyEngine: @unchecked Sendable {
             state.withLock {
                 $0.phase = .copying; $0.lastProgress = began
             }
-            // Smaller files first, in the order of their folders, and by several workers. Large ones follow one at a time.
-            try copyPooled(plan.files.filter { $0.size < Self.pooledLimit })
+            // Smaller files first, and by several workers. Large ones follow one at a time.
+            var pooled = plan.files.filter { $0.size < Self.pooledLimit }
+            if isSMB, plan.sourceVolume?.rotational != true, pooled.count > 12, pooled.allSatisfy({ $0.size < Self.smallLimit }) {
+                try SMBQueue.interleave(&pooled, check: gate)
+            }
+            try copyPooled(pooled)
             let big = plan.files.filter { $0.size >= Self.pooledLimit }
             if !big.isEmpty {
                 let buffers = (0..<4).map { _ in AlignedBuffer(Self.chunk) }
@@ -483,6 +487,7 @@ public final class CopyEngine: @unchecked Sendable {
             var tmp = ns.deletingLastPathComponent + "/" + Self.temporaryName(network: isNetwork)
             temp = tmp
             var clone = false
+            var needsUnlock = true
             var digest: Data?
             if f.kind == .symlink {
                 guard let to = linkTarget(f.source) else { throw POSIXFailure("The symbolic link could not be read") }
@@ -503,7 +508,7 @@ public final class CopyEngine: @unchecked Sendable {
                     }
                 }
                 let st: stat
-                (st, digest) = try copyData(f, tmp, buffers, &counted, part: part)
+                (st, digest, needsUnlock) = try copyData(f, tmp, buffers, &counted, part: part)
                 // Some servers set the modification date when a written file is closed, so restore it afterwards.
                 if isNetwork, !Self.setTimes(tmp, st) { state.withLock { $0.metadataWarnings += 1 } }
             }
@@ -513,7 +518,7 @@ public final class CopyEngine: @unchecked Sendable {
             // macOS adds com.apple.provenance by itself. The temporary name is unique, so this ._ file belongs to this copy.
             removeUselessSidecar(of: tmp)
             // A locked source gives its lock to the copy, which could then not get its name. The lock follows afterwards.
-            let lock = Self.unlock(tmp)
+            let lock = needsUnlock ? Self.unlock(tmp) : nil
             if replace {
                 guard rename(tmp, path) == 0 else { throw POSIXFailure("The existing file could not be replaced") }
             } else {
@@ -664,7 +669,7 @@ public final class CopyEngine: @unchecked Sendable {
     /// - Parameter part: The open temporary file of a large file, which may hold the beginning of the data already.
     private func copyData(
         _ f: CopyItem, _ tmp: String, _ buffers: [AlignedBuffer], _ counted: inout Int64, part: Int32? = nil
-    ) throws -> (stat, Data?) {
+    ) throws -> (source: stat, digest: Data?, needsUnlock: Bool) {
         let src = open(f.source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard src >= 0 else {
             let code = errno
@@ -801,19 +806,23 @@ public final class CopyEngine: @unchecked Sendable {
             throw POSIXFailure("The source file changed while it was copied", code: EBUSY)
         }
         if part != nil, fremovexattr(dst, Self.marker, 0) != 0 { throw POSIXFailure("The file could not be saved") }
-        if copyPlainMetadata(src, dst, st) {
-        } else if fcopyfile(src, dst, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 {
-            // fcopyfile does not keep the creation date.
-            _ = Self.setTimes(dst, st)
-        } else {
-            var times = [st.st_atimespec, st.st_mtimespec]
-            futimens(dst, &times)
-            state.withLock { $0.metadataWarnings += 1 }
+        let plain = copyPlainMetadata(src, dst, st)
+        if !plain {
+            if fcopyfile(src, dst, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 {
+                // fcopyfile does not keep the creation date.
+                _ = Self.setTimes(dst, st)
+            } else {
+                var times = [st.st_atimespec, st.st_mtimespec]
+                futimens(dst, &times)
+                state.withLock { $0.metadataWarnings += 1 }
+            }
         }
         isOpen = false
         // Network volumes may report a failed write only here.
         guard close(dst) == 0 else { throw POSIXFailure("Writing failed") }
-        return (st, hasher.map { Data($0.finalize()) })
+        // A fresh SMB file with plain metadata receives no source flags. Avoid a remote lookup for locks.
+        let needsUnlock = !isSMB || !plain || part != nil || onServer || st.st_flags & Self.lockFlags != 0 || st.st_mode & 0o200 == 0
+        return (st, hasher.map { Data($0.finalize()) }, needsUnlock)
     }
 
     /// Returns false if the data still has to be copied through this Mac.

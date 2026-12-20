@@ -59,7 +59,12 @@ def run(cli, mount, device, stage, sizes):
     with tempfile.TemporaryDirectory(dir="build") as scratch:
         root = Path(scratch).resolve()
         source = root / stage
-        expected = create(source, sizes)
+        if stage == "tree":
+            source.mkdir()
+            groups = {str(i): create(source / str(i), sizes) for i in range(4)}
+        else:
+            groups = {"": create(source, sizes)}
+        count = sum(map(len, groups.values()))
         env = dict(os.environ, HOME=str(root), CFFIXED_USER_HOME=str(root))
         target = Path(tempfile.mkdtemp(dir=mount, prefix="Diskeed-Test-"))
         identity = target.stat()
@@ -72,33 +77,48 @@ def run(cli, mount, device, stage, sizes):
                                     stdout=subprocess.PIPE, text=True, timeout=600, check=True)
             print(result.stdout, end="")
             print(f"Copy and verification: {time.monotonic() - start:.3f} s", flush=True)
-            check(target / stage, expected)
-            if attempt and f"{len(expected)} skipped," not in result.stdout:
+            folder = target / stage
+            if folder.is_symlink() or not os.path.samestat(identity, target.lstat()):
+                raise RuntimeError("The test directory changed")
+            if stage == "tree" and {item.name for item in folder.iterdir()} != set(groups):
+                raise RuntimeError("Unexpected directory layout")
+            for group, expected in groups.items():
+                check(folder / group, expected)
+            if attempt and f"{count} skipped," not in result.stdout:
                 raise RuntimeError("A repeated copy did not skip all files")
         # Only clean up generated files after a successful comparison. Leave unexpected entries intact.
         folder = target / stage
         if not os.path.samestat(identity, target.lstat()) or folder.is_symlink():
             raise RuntimeError("The test directory changed")
-        for name in expected:
-            item = folder / name
-            if not item.exists():
-                item = folder / unicodedata.normalize("NFD", name)
-            item.unlink()
+        for group, expected in groups.items():
+            child = folder / group
+            if child.is_symlink():
+                raise RuntimeError("The test directory changed")
+            for name in expected:
+                item = child / name
+                if not item.exists():
+                    item = child / unicodedata.normalize("NFD", name)
+                item.unlink()
+            if group:
+                child.rmdir()
         folder.rmdir()
         target.rmdir()
-        print(f"{stage}: {len(expected)} SHA-256 checks passed", flush=True)
+        print(f"{stage}: {count} SHA-256 checks passed", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("mount", type=Path)
-    parser.add_argument("--through", choices=WORKLOADS, default="smoke")
+    parser.add_argument("--through", choices=[*WORKLOADS, "tree"], default="smoke")
     args = parser.parse_args()
     mount = args.mount.resolve()
     if mount.parent != Path("/Volumes") or not mount.is_mount() or mount.stat().st_dev == Path("/").stat().st_dev:
         parser.error("VOLUME must be a mounted volume directly under /Volumes")
     device = mount.stat().st_dev
+    if args.through == "tree":
+        run(args.cli.resolve(), mount, device, "tree", [16384] * 32)
+        return
     for stage, sizes in WORKLOADS.items():
         run(args.cli.resolve(), mount, device, stage, sizes)
         if stage == args.through:

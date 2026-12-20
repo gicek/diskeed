@@ -60,6 +60,47 @@ final class NetworkVolumeTests: DiskTestCase {
         XCTAssertEqual(second.skipped, second.filesTotal)
     }
 
+    func testSMBQueueKeepsOrderWithinEachParentAcrossWindows() {
+        func item(_ path: String) -> CopyItem {
+            CopyItem(base: "", relative: path, kind: .file, size: 1, modified: 0)
+        }
+        var files = ["top", "a/1", "a/2", "b/1", "a/3", "top2"].map(item)
+        SMBQueue.interleave(&files) {}
+        XCTAssertEqual(files.map(\.relative), ["top", "a/1", "b/1", "top2", "a/2", "a/3"])
+        files = (0..<5000).map { item("p\($0 % 3)/\($0)") }
+        let original = files.map(\.relative)
+        var checks = 0
+        SMBQueue.interleave(&files) { checks += 1 }
+        XCTAssertEqual(checks, 2)
+        for parent in ["p0/", "p1/", "p2/"] {
+            XCTAssertEqual(files.map(\.relative).filter { $0.hasPrefix(parent) }, original.filter { $0.hasPrefix(parent) })
+        }
+    }
+
+    func testSmallSMBTreePreservesDatesPermissionsAndRepeatHandling() throws {
+        for i in 0..<24 {
+            let path = "src/folder\(i % 4)/file\(i)"
+            try write(path, i * 100)
+            try fm.setAttributes(
+                [.posixPermissions: i == 0 ? 0o440 : 0o640, .modificationDate: Date(timeIntervalSince1970: 1600000000)],
+                ofItemAtPath: tmp + "/" + path)
+        }
+        var p = plan()
+        p.targetVolume = share(tmp + "/dst")
+        let result = CopyEngine(plan: p, verify: true).run()
+        XCTAssertEqual(result.verified, 24)
+        XCTAssertEqual(result.metadataWarnings, 0)
+        XCTAssertTrue(result.failures.isEmpty)
+        for i in 0..<24 {
+            var st = stat()
+            XCTAssertEqual(stat(tmp + "/dst/src/folder\(i % 4)/file\(i)", &st), 0)
+            XCTAssertEqual(st.st_mode & 0o777, i == 0 ? 0o440 : 0o640)
+            XCTAssertEqual(st.st_mtimespec.tv_sec, 1600000000)
+        }
+        XCTAssertEqual(CopyEngine(plan: p).run().skipped, 24)
+        assertNoParts()
+    }
+
     func testTemporaryNames() {
         XCTAssertTrue(CopyEngine.temporaryName(network: false).hasPrefix("."))
         XCTAssertFalse(CopyEngine.temporaryName(network: true).hasPrefix("."), "Servers refuse attributes for hidden files")

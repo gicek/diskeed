@@ -32,3 +32,37 @@ struct WorkerPolicy {
         }
     }
 }
+
+/// Spread concurrent SMB directory mutations across parents. Keep each parent's order and bound scratch space.
+enum SMBQueue {
+    static func interleave(_ files: inout [CopyItem], check: () throws -> Void) rethrows {
+        let limit = 4096
+        for start in stride(from: 0, to: files.count, by: limit) {
+            try check()
+            let end = min(start + limit, files.count)
+            var parents = [Substring: Int]()
+            var groups = [[CopyItem]]()
+            for i in start..<end {
+                let path = files[i].relative
+                let parent = path[..<(path.lastIndex(of: "/") ?? path.startIndex)]
+                let index = parents[parent, default: groups.count]
+                if index == groups.count {
+                    parents[parent] = index
+                    groups.append([])
+                }
+                groups[index].append(files[i])
+            }
+            guard groups.count > 1 else { continue }
+            var active = Array(groups.indices)
+            var output = start, row = 0
+            while !active.isEmpty {
+                for index in active {
+                    files[output] = groups[index][row]
+                    output += 1
+                }
+                row += 1
+                active.removeAll { groups[$0].count == row }
+            }
+        }
+    }
+}

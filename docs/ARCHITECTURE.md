@@ -72,6 +72,8 @@ Small-file copies start with eight workers locally and twelve over a network. On
 
 SMB volumes behave differently from disks, and differently on each server. On them, the engine
 
+- interleaves parent folders in windows of up to 4,096 items when the pooled queue has more than twelve items, all below 1 MiB, and the source is not known to rotate. This spreads concurrent creates and renames across directories while retaining queue order within each parent.
+- skips the pre-rename flag lookup for newly streamed, owner-writable files with plain metadata and no source locks. Resumed files, server copies and files with full metadata still take the lock-preserving path.
 - gives temporary files a visible name. SMB marks names that begin with a dot as hidden, and servers can refuse extended attributes for hidden files.
 - sets the times after closing a file, because some servers set the modification date when a written file is closed.
 - uses the form of a name in which macOS lists it (`listedForm`). Otherwise macOS may not find an existing file whose name has accents or Hangul, although renaming would replace it.
