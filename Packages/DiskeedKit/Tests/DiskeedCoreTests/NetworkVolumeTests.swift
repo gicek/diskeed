@@ -10,6 +10,35 @@ final class NetworkVolumeTests: DiskTestCase {
             viaHub: false, uuid: nil)
     }
 
+    func testRecentCostNeedsConsistentSuccessfulTransfersOnTheSameRoute() throws {
+        var p = CopyPlan(), result = TransferStatus(), costs = RecentCopyCosts()
+        p.sourceVolume = share("/Volumes/Source")
+        p.targetVolume = share("/Volumes/Target")
+        for _ in 0..<100 { p.histogram.add(4096) }
+        let profile = SpeedProfile(read: 100e6, write: 100e6, createOverhead: 0.005, openOverhead: 0, measured: false)
+        let base = SpeedModel.estimate(p.histogram, from: profile, to: profile, sameDisk: false)
+        result.phase = .finished; result.written = p.totalBytes; result.filesDone = 100; result.copyElapsed = 10
+        let date = Date()
+        costs.record(p, status: result, estimate: base, date: date)
+        XCTAssertNil(costs.perFile(p, date: date))
+        result.skipped = 1
+        costs.record(p, status: result, estimate: base, date: date)
+        XCTAssertNil(costs.perFile(p, date: date))
+        result.skipped = 0; result.copyElapsed = 100
+        costs.record(p, status: result, estimate: base, date: date)
+        XCTAssertNil(costs.perFile(p, date: date))
+        result.copyElapsed = 10
+        costs.record(p, status: result, estimate: base, date: date)
+        let calibrated = SpeedModel.estimate(
+            p.histogram, from: profile, to: profile, sameDisk: false,
+            recentPerFile: costs.perFile(p, date: date))
+        XCTAssertEqual(calibrated.seconds, 10, accuracy: 0.001)
+        XCTAssertFalse(calibrated.measured)
+        XCTAssertNil(costs.perFile(p, date: date.addingTimeInterval(3601)))
+        p.targetVolume = share("/Volumes/Other")
+        XCTAssertNil(costs.perFile(p, date: date))
+    }
+
     /// The temporary folder stands in for a share, so this covers the steps for network volumes but not the server.
     func testCopyWithTheStepsForNetworkVolumes() throws {
         try makeTree()

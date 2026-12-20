@@ -5,6 +5,7 @@ import SwiftUI
 struct VolumeView: View {
     @Environment(AppModel.self) private var model
     let volume: VolumeInfo
+    @State private var smart: NVMeHealth?
 
     var body: some View {
         let port = model.port(volume), findings = Diagnosis.volume(volume, port: port, history: model.benchmarks.results),
@@ -66,6 +67,17 @@ struct VolumeView: View {
             if !findings.isEmpty { PageSection("Notes") { FindingList(findings: findings) } }
             PageSection("Details") { InfoList(rows: details) }
         }
+        .task(id: volume.bsdName) {
+            smart = nil
+            let disk = volume
+            repeat {
+                let reading = await Task.detached(priority: .utility) { NVMeHealth.read(disk) }.value
+                guard !Task.isCancelled else { break }
+                smart = reading
+                if reading == nil { break }
+                try? await Task.sleep(for: .seconds(60))
+            } while !Task.isCancelled
+        }
         .navigationTitle(volume.name)
         .withoutToolbarTitle()
         .toolbar {
@@ -113,6 +125,20 @@ struct VolumeView: View {
         if let p = volume.portTitle { r.append(("Port", p)) }
         if let d = volume.bsdName { r.append(("Device", d)) }
         r.append(("Access", volume.readOnly ? String(localized: "Read only") : String(localized: "Read and write")))
+        let health = volume.ioHealth
+        if let n = health.readErrors { r.append(("Driver Read Errors", n.formatted())) }
+        if let n = health.writeErrors { r.append(("Driver Write Errors", n.formatted())) }
+        if let n = health.readRetries { r.append(("Driver Read Retries", n.formatted())) }
+        if let n = health.writeRetries { r.append(("Driver Write Retries", n.formatted())) }
+        if let smart {
+            if let temp = smart.celsius { r.append(("NVMe Temperature", "\(temp) °C")) }
+            r.append(("NVMe Critical Warning Mask", String(format: "0x%02X", smart.warnings)))
+            r.append(("Estimated Endurance Used", "\(smart.used)%"))
+            if let n = smart.spare { r.append(("Available Spare", "\(n)%")) }
+            if let n = smart.written { r.append(("Host Writes", Fmt.bytes(n))) }
+            if let n = smart.mediaErrors { r.append(("Media Errors", n.formatted())) }
+            if let n = smart.unsafeShutdowns { r.append(("Unsafe Shutdowns", n.formatted())) }
+        }
         return r
     }
 }

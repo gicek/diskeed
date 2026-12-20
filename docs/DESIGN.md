@@ -42,17 +42,19 @@ The sidebar lists five pages and every mounted disk.
 
 ### Transfer
 
+When no destination benchmark is available, recent copies of similar small files between the same disks can refine the estimate during this session.
+
 Before a copy, the page shows problems that prevent it, warnings and the estimated time. During the copy, it compares the current speed with the speed that is reasonable for the files being copied, and names the likely cause of a difference. Afterwards it lists failed files, below the charts, so that a growing list does not move them.
 
 Files with the same name are handled in one of three ways:
 
 | Choice | Result |
 |---|---|
-| Skip identical, keep both otherwise (default) | Identical means the same size and modification time, or the same target for a symbolic link. A file that is kept beside another gets a number, and a repeated copy finds it under that name again |
+| Skip identical, keep both otherwise (default) | Regular files must match in size and contents, with modification times within two seconds. Symbolic links must have the same target. A file that is kept beside another gets a number, and a repeated copy finds it under that name again |
 | Skip all | Existing files stay as they are |
 | Overwrite | Existing files are replaced |
 
-Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. When the disk supports locks and a marker, an interrupted large file can resume after every retained block has been compared with the source. The result says how much was kept. A server that supports neither exclusive rename nor hard links can refuse a copy to a new name. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
+Retry prepares the same copy again. Finished files are skipped, unless Overwrite is chosen. When the disk supports locks and a marker, an interrupted large file can resume after every retained block has been compared with the source. The result says how much was kept. If an SMB server supports neither exclusive rename nor hard links, Diskeed tries to reserve and lock a new name. The copy fails if the server cannot safely identify the reservation. Copies requested from Finder queue up. The queue stops after a failure or cancellation, so that the result stays visible.
 
 Files that macOS creates for itself, such as `.DS_Store`, are left out of copies to external disks, network volumes and disk images. The page says how many. A file of this kind that is chosen by itself is copied, and Settings turns the rule off.
 
@@ -60,11 +62,15 @@ Disks such as exFAT cannot store Mac metadata, so macOS puts it in extra `._` fi
 
 Before a copy to an external disk with exFAT or FAT, Diskeed states what the format costs for these files compared with APFS: the space that the clusters and `._` files take up, and the time to create the files, from the benchmark of the disk or labeled as typical. It says so only from 100 MB and 5% of the data, or from 30 seconds. Diskeed does not format disks. The text names what a change of the format means: the disk is erased, and Windows cannot read APFS.
 
+### Disk health
+
+Disk details show the read and write errors and retries reported by the storage driver. These counters cover the current driver session. On supported NVMe devices, details also include temperature, the critical warning bit mask, available spare capacity, estimated endurance used, host writes, media errors and unsafe shutdowns. Endurance used can exceed 100%. The controller estimates wear, so this value does not predict the date of failure. Missing values are omitted. USB adapters and network shares may expose no health data.
+
 ### Verification
 
 The Verify tab compares originals with the copies of the same names in a folder, such as the destination of a transfer. It reads both sides completely, compares SHA-256 checksums, and changes nothing. The result names every file that differs, is missing or cannot be read, with the sizes where they differ. Files that only the folder of the copies holds are not looked at, and files that a transfer leaves out, such as `.DS_Store`, are not missing. A finished transfer without verification offers this comparison, unless files of the same name existed, since the copies may then have other names. A finished copy in the history of Finder copies offers it in its context menu, with the originals filled in where Finder showed them.
 
-A list of checksums is a text file in the format of `shasum -a 256`, with paths relative to the folder of the items. The tab saves one for the originals, and a verified transfer saves one for the files it wrote. Save Checksums keeps separate lists for the verified copies of a queue until New Transfer or quit. A file that ends in `.sha256` in place of the originals is checked against the files in the chosen folder.
+A list of checksums is a text file in the format of `shasum -a 256`, with paths relative to the folder of the items. The tab saves one for the originals, and a verified transfer saves one for the files it successfully verified, including APFS clones. Save Checksums keeps separate lists for the verified copies of a queue until New Transfer or quit. A file that ends in `.sha256` in place of the originals is checked against the files in the chosen folder.
 
 ### Notifications
 

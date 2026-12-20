@@ -11,7 +11,11 @@ let package = Package(
     ],
     targets: [
         // A warning fails the build, as in the targets of the app (project.yml).
-        .target(name: "DiskeedCore", resources: [.process("Resources")], swiftSettings: [.treatAllWarnings(as: .error)]),
-        .testTarget(name: "DiskeedCoreTests", dependencies: ["DiskeedCore"], swiftSettings: [.treatAllWarnings(as: .error)]),
+        .target(name: "DriveHealth"),
+        .target(
+            name: "DiskeedCore", dependencies: ["DriveHealth"], resources: [.process("Resources")],
+            swiftSettings: [.treatAllWarnings(as: .error)]),
+        .testTarget(
+            name: "DiskeedCoreTests", dependencies: ["DiskeedCore", "DriveHealth"], swiftSettings: [.treatAllWarnings(as: .error)]),
     ]
 )

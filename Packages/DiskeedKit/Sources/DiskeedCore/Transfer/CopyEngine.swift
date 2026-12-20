@@ -24,6 +24,8 @@ public final class CopyEngine: @unchecked Sendable {
     private let isNetwork: Bool
     private let isSMB: Bool
     private let copiesOnServer: Bool
+    /// Learn unsupported operations once per job, rather than sending two failed requests for each file.
+    private let reserveNames = Locked(false)
     /// Many SMB servers accept permissions without storing them. Nil until the first file shows it.
     private let keepsPermissions = Locked<Bool?>(nil)
     private let state = Locked(TransferStatus())
@@ -33,7 +35,12 @@ public final class CopyEngine: @unchecked Sendable {
     private var isPaused = false
     private var pausedTotal = 0.0, pausedSince = 0.0
     private var startTime = 0.0
-    private let checks = Locked<[(path: String, digest: Data, size: Int64)]>([])
+    private enum Reference: Sendable {
+        case streamed(Data)
+        case cloned(String)
+    }
+    private let checks = Locked<[(path: String, reference: Reference, size: Int64)]>([])
+    private let verifiedDigests = Locked<[(path: String, digest: Data)]>([])
     private let created: Locked<Set<String>>
     /// Folders that could not be created, each with a slash at the end. Their content is left out.
     private let blocked = Locked<[String]>([])
@@ -301,17 +308,38 @@ public final class CopyEngine: @unchecked Sendable {
     }
 
     private func copyPooled(_ files: [CopyItem]) throws {
-        let workers = min(Self.smallWorkers, max(1, files.count))
-        try runParallel(files.count, threads: workers, context: { [AlignedBuffer(Self.pooledBuffer)] }) { [self] i, buffer in
+        guard !files.isEmpty else { return }
+        let network = isNetwork || plan.sourceVolume?.kind == .network
+        let rotational = plan.sourceVolume?.rotational == true || plan.targetVolume?.rotational == true
+        var policy = WorkerPolicy(network: network, rotational: rotational, sameDisk: plan.sameDisk)
+        var offset = 0
+        let window = network ? 48 : 128
+        let probe = files.count >= window * 3 && !plan.mayClone
+        while offset < files.count {
             try gate()
-            try copy(files[i], buffer, workers: workers)
+            let length = !probe || policy.settled ? files.count - offset : window
+            let start = offset, workers = min(policy.workers, length)
+            let batch = files[start..<(start + length)]
+            let maxSize = batch.lazy.map(\.size).max() ?? 0
+            let bufferSize = min(Self.pooledBuffer, max(64 << 10, Int(maxSize)))
+            let before = activeTime(), failures = state.current.failures.count
+            try runParallel(length, threads: workers, context: { [AlignedBuffer(bufferSize)] }) { [self] i, buffer in
+                try gate()
+                try copy(files[start + i], buffer, workers: workers)
+            }
+            offset += length
+            if offset < files.count {
+                policy.observe(
+                    seconds: activeTime() - before, files: length, bytes: batch.reduce(0) { $0 + $1.size },
+                    failures: state.current.failures.count - failures)
+            }
         }
     }
 
     private enum Target { case write(String, replace: Bool), skip }
 
     /// Decides where an item goes. Every name that is written or skipped is claimed for this item.
-    private func resolve(_ f: CopyItem) -> Target {
+    private func resolve(_ f: CopyItem) throws -> Target {
         let path = target(f.relative)
         // Without the claim, another item of this copy has the name, which only differs in a way that the volume ignores.
         // Both are kept, whatever the choice for existing files.
@@ -320,7 +348,7 @@ public final class CopyEngine: @unchecked Sendable {
             switch policy {
             case .skip: return .skip
             case .overwrite: if e.kind != .directory { return .write(path, replace: true) }
-            case .smart: if isSame(e, f, at: path) { return .skip }
+            case .smart: if try isSame(e, f, at: path) { return .skip }
             }
         }
         var number = 2
@@ -332,16 +360,50 @@ public final class CopyEngine: @unchecked Sendable {
                 continue
             }
             // An earlier run of this copy saved the item under this name, so a repeated copy does not add another one.
-            if isSame(e, f, at: p), claim(p) { return policy == .overwrite ? .write(p, replace: true) : .skip }
+            if try isSame(e, f, at: p), claim(p) { return policy == .overwrite ? .write(p, replace: true) : .skip }
         }
     }
 
-    /// Whether an existing item counts as the copy of a source item: the same size and time, or the same target of a link.
-    private func isSame(_ e: DirEntry, _ f: CopyItem, at path: String) -> Bool {
+    /// Whether an existing item counts as the copy of a source item: matching metadata and bytes, or the same link target.
+    private func isSame(_ e: DirEntry, _ f: CopyItem, at path: String) throws -> Bool {
         guard e.kind == f.kind else { return false }
-        if f.kind == .symlink { return linkTarget(path) == linkTarget(f.source) }
+        if f.kind == .symlink { return linkTarget(path).map { $0 == linkTarget(f.source) } ?? false }
         // Times on FAT volumes have a resolution of two seconds.
-        return e.logical == f.size && abs(e.modified - f.modified) <= 2
+        guard e.logical == f.size, abs(e.modified - f.modified) <= 2 else { return false }
+        return try Self.equalContents(f.source, path, size: f.size, check: gate)
+    }
+
+    /// A matching timestamp is only a filter. In particular, two writes on FAT can share a timestamp.
+    static func equalContents(_ source: String, _ target: String, size: Int64, check: () throws -> Void) throws -> Bool {
+        let flags = O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+        let a = open(source, flags)
+        guard a >= 0 else { return false }
+        defer { close(a) }
+        let b = open(target, flags)
+        guard b >= 0 else { return false }
+        defer { close(b) }
+        var left = stat(), right = stat()
+        guard fstat(a, &left) == 0, fstat(b, &right) == 0,
+            left.st_mode & S_IFMT == S_IFREG, right.st_mode & S_IFMT == S_IFREG,
+            left.st_size == size, right.st_size == size
+        else { return false }
+        let n = Int(min(max(1, size), 1 << 20))
+        let x = AlignedBuffer(n), y = AlignedBuffer(n)
+        var remaining = size
+        while remaining > 0 {
+            try check()
+            let count = min(n, Int(remaining))
+            guard (try? readUpTo(a, x.ptr, count)) == count, (try? readUpTo(b, y.ptr, count)) == count,
+                memcmp(x.ptr, y.ptr, count) == 0
+            else { return false }
+            remaining -= Int64(count)
+        }
+        func unchanged(_ fd: Int32, _ old: stat) -> Bool {
+            var st = stat()
+            return fstat(fd, &st) == 0 && st.st_size == old.st_size && st.st_mtimespec.tv_sec == old.st_mtimespec.tv_sec
+                && st.st_mtimespec.tv_nsec == old.st_mtimespec.tv_nsec
+        }
+        return unchanged(a, left) && unchanged(b, right)
     }
 
     /// Takes a name at the destination for one item. False if another item of this copy has it.
@@ -405,7 +467,7 @@ public final class CopyEngine: @unchecked Sendable {
                 }
                 return
             }
-            guard case .write(let path, let replace) = resolve(f) else {
+            guard case .write(let path, let replace) = try resolve(f) else {
                 // The file is there already, so what an interrupted copy wrote of it is of no use any more.
                 if f.size >= Self.pooledLimit, !resumable.isEmpty {
                     let part = (target(f.relative) as NSString).deletingLastPathComponent + "/" + Self.partName(f, network: isNetwork)
@@ -455,12 +517,20 @@ public final class CopyEngine: @unchecked Sendable {
             if replace {
                 guard rename(tmp, path) == 0 else { throw POSIXFailure("The existing file could not be replaced") }
             } else {
-                try Self.publish(tmp, to: path)
+                if reserveNames.current {
+                    try Self.reserveAndPublish(tmp, to: path, network: isSMB)
+                } else {
+                    try Self.publish(tmp, to: path, reserved: reserveNames)
+                }
             }
             temp = nil
             if let lock, lchflags(path, lock) != 0 { state.withLock { $0.metadataWarnings += 1 } }
             // Only a file that has its final name can be verified.
-            if let digest { checks.withLock { $0.append((path, digest, counted)) } }
+            if let digest {
+                checks.withLock { $0.append((path, .streamed(digest), counted)) }
+            } else if clone && verify {
+                checks.withLock { $0.append((path, .cloned(f.source), f.size)) }
+            }
             // While renaming on a server, macOS can create a new ._ file with the old name. The metadata itself has moved by then.
             if isNetwork, splitsMetadata { unlink(Self.sidecar(of: tmp)) }
             let took = (now() - began) / Double(workers)
@@ -494,31 +564,41 @@ public final class CopyEngine: @unchecked Sendable {
     }
 
     /// Use an exclusive commit when another client might create the name during the copy.
-    static func publish(_ tmp: String, to path: String, tryRename: Bool = true) throws {
+    static func publish(_ tmp: String, to path: String, tryRename: Bool = true, reserved: Locked<Bool>? = nil) throws {
         if tryRename {
             if renamex_np(tmp, path, UInt32(RENAME_EXCL)) == 0 { return }
             guard errno == ENOTSUP || errno == EINVAL || errno == EOPNOTSUPP else { throw POSIXFailure("The file could not be saved") }
         }
         if link(tmp, path) != 0 {
             let code = errno
-            guard [ENOTSUP, EOPNOTSUPP, EPERM].contains(code), let fs = fileSystemName(tmp), ["exfat", "msdos"].contains(fs) else {
+            guard [ENOTSUP, EOPNOTSUPP, EPERM].contains(code), let fs = fileSystemName(tmp),
+                [FileSystem.exFAT, FileSystem.fat, FileSystem.smb].contains(fs)
+            else {
                 throw POSIXFailure("The file could not be saved", code: code)
             }
-            // FAT has neither exclusive rename nor links. Reserve the final name exclusively and replace only our own reservation.
-            try reserveAndPublish(tmp, to: path)
+            try reserveAndPublish(tmp, to: path, network: fs == FileSystem.smb)
+            reserved?.withLock { $0 = true }
             return
         }
         guard unlink(tmp) == 0 else { throw POSIXFailure("The file could not be saved") }
     }
 
-    static func reserveAndPublish(_ tmp: String, to path: String) throws {
+    static func reserveAndPublish(_ tmp: String, to path: String, network: Bool = false) throws {
         let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw POSIXFailure("The file could not be saved") }
         defer { close(fd) }
-        guard matchesSingleFile(fd, path) else { throw POSIXFailure("The file could not be saved", code: EEXIST) }
+        func ownsEmptyReservation() -> Bool {
+            matchesSingleFile(fd, path, requireEmpty: true)
+        }
+        if network, flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            if ownsEmptyReservation() { unlink(path) }
+            throw POSIXFailure("The file could not be saved", code: code)
+        }
+        guard ownsEmptyReservation() else { throw POSIXFailure("The file could not be saved", code: EEXIST) }
         if rename(tmp, path) != 0 {
             let code = errno
-            if matchesSingleFile(fd, path) { unlink(path) }
+            if ownsEmptyReservation() { unlink(path) }
             throw POSIXFailure("The file could not be saved", code: code)
         }
     }
@@ -771,6 +851,8 @@ public final class CopyEngine: @unchecked Sendable {
             if complete { guard known, d.st_uid == st.st_uid, d.st_gid == st.st_gid else { return false } }
             if known, d.st_mode & 0o7777 != st.st_mode & 0o7777, fchmod(dst, st.st_mode & 0o7777) != 0, complete { return false }
         }
+        // SMB file times are set after close. A directory has no later step.
+        if isSMB && st.st_mode & S_IFMT == S_IFREG { return true }
         return Self.setTimes(dst, st)
     }
 
@@ -802,7 +884,7 @@ public final class CopyEngine: @unchecked Sendable {
     /// The checksums of the files that this copy wrote and verified, with paths relative to the destination folder.
     public var checksums: ChecksumManifest {
         ChecksumManifest(
-            checks.current.map { .init(path: relative($0.path), digest: Verifier.hex($0.digest)) }.sorted { $0.path < $1.path })
+            verifiedDigests.current.map { .init(path: relative($0.path), digest: Verifier.hex($0.digest)) }.sorted { $0.path < $1.path })
     }
 
     /// The path of a written file below the destination folder.
@@ -812,23 +894,38 @@ public final class CopyEngine: @unchecked Sendable {
     }
 
     private func verifyAll() throws {
-        let list = checks.current
+        let list = checks.withLock { pending in
+            defer { pending.removeAll() }
+            return pending
+        }
+        let total = list.reduce(Int64(0)) { $0 + $1.size }
         state.withLock {
+            $0.verificationTotal = total
             $0.phase = .verifying; $0.verifyBytes = 0; $0.rate = 0
         }
-        let buf = AlignedBuffer(Self.chunk)
-        for c in list {
+        guard !list.isEmpty else { return }
+        let workers = isNetwork ? min(4, list.count) : 1
+        try runParallel(list.count, threads: workers, context: { AlignedBuffer(workers == 1 ? Self.chunk : 4 << 20) }) {
+            [self] index, buf in
+            let c = list[index]
             try gate()
             let name = relative(c.path)
             state.withLock {
                 $0.currentFile = name; $0.currentSize = c.size
             }
             do {
-                let found = try sha256(of: c.path, buf, follow: false) { n in
+                let expected: Data
+                switch c.reference {
+                case .streamed(let digest): expected = digest
+                case .cloned(let source):
+                    expected = try Data(sha256(of: source, buf, follow: false) { [self] _ in try gate() })
+                }
+                let found = try sha256(of: c.path, buf, follow: false) { [self] n in
                     state.withLock { $0.verifyBytes += Int64(n) }
                     try gate()
                 }
-                if Data(found) == c.digest {
+                if Data(found) == expected {
+                    verifiedDigests.withLock { $0.append((c.path, expected)) }
                     state.withLock { $0.verified += 1 }
                 } else {
                     state.withLock { $0.failures.append(Fmt.labeled(name, localized("the copy differs from the source"))) }

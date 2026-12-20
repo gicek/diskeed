@@ -13,6 +13,7 @@ Diskeed is a native macOS disk tool. It combines the link a disk negotiated, its
 - **Finder menu**: show the size of files and folders, copy them to another disk, verify a copy of them, delete them immediately, or benchmark a disk.
 - **Space**: a treemap and the largest files of a disk or folder, updated live.
 - **Benchmark**: sequential, random 4K, small-file and sustained-write speed.
+- **Drive health**: driver error and retry counts, plus NVMe SMART temperature, endurance and media errors where available.
 - **Ports**: protocols, cable capability, power and connected devices.
 - **Menu bar**: arrange disk activity, transfers, processes and eject controls in a customizable panel.
 
@@ -66,7 +67,7 @@ In the app, Settings turns on the Finder menu and leads to Full Disk Access, whi
 | Compare existing files, including copies skipped by a transfer | Transfer → Verify |
 | Export checksums for several verified transfers | Save Checksums in the queue result, before starting a new transfer |
 
-The default conflict policy uses file size and modification time to skip matching files. For a byte-level comparison, use Verify. [Copy and verification details](docs/DESIGN.md#transfer) cover retries, metadata and network volume limits.
+The default conflict policy checks size and modification time first, then compares the contents before skipping a file. Repeating a large transfer can take time even when nothing needs writing. [Copy and verification details](docs/DESIGN.md#transfer) cover retries, metadata and network volume limits.
 
 ## Documentation
 

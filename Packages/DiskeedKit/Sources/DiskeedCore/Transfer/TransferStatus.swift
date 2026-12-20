@@ -77,6 +77,7 @@ public struct TransferStatus: Sendable {
     public var copiedOnServer = 0
     public var verified = 0
     public var verifyBytes: Int64 = 0
+    var verificationTotal: Int64?
     /// Bytes written, without skipped and cloned files.
     public var written: Int64 = 0
     /// Bytes of large files that an interrupted copy had written and that this one kept.
@@ -135,7 +136,10 @@ public struct TransferStatus: Sendable {
     public func fraction(_ estimate: TransferEstimate?) -> Double {
         // Before the engine has set the totals, nothing would be left, which reads as almost done.
         if phase == .preparing, estimate == nil || foldersTotal == 0 { return 0 }
-        if phase == .verifying { return written + resumed > 0 ? min(1, Double(verifyBytes) / Double(written + resumed)) : 1 }
+        if phase == .verifying {
+            let total = verificationTotal ?? (written + resumed)
+            return total > 0 ? min(1, Double(verifyBytes) / Double(total)) : 1
+        }
         if isActive, let e = estimate, e.seconds > 0 {
             return min(phase == .flushing ? 1 : 0.99, max(0, 1 - secondsLeft(e) / e.seconds))
         }
@@ -147,7 +151,13 @@ public struct TransferStatus: Sendable {
     public func remaining(_ estimate: TransferEstimate?) -> Double? {
         guard let e = estimate, phase == .preparing || phase == .copying, copyElapsed > 2, e.seconds > 0 else { return nil }
         // Large files come last, and only the bandwidth matters for them.
-        if currentSize >= CopyEngine.pooledLimit, rate > 0 { return Double(bytesLeft) / rate }
+        if currentSize >= CopyEngine.pooledLimit, rate > 0 {
+            // A protocol flush can make one half-second sample anomalously slow or fast.
+            let recent = samples.suffix(7).reversed().prefix { $0.rate > 0 && $0.filesPerSecond < 3 }
+            guard recent.count >= 3 else { return Double(bytesLeft) / rate }
+            let rates = recent.map(\.rate).sorted()
+            return Double(bytesLeft) / rates[rates.count / 2]
+        }
         let left = secondsLeft(e), done = e.seconds - left
         guard done > 0.5 else { return nil }
         return left * min(10, max(0.1, copyElapsed / done))

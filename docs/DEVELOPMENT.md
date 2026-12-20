@@ -21,6 +21,7 @@ Enter your team in the copy, which Git ignores. Without it, builds are signed ad
 | `make run` | Build and start the debug app |
 | `make run-release` | Build and start the release app |
 | `make test` | Run the unit tests |
+| `make stress VOLUME="/Volumes/Test" STAGE=smoke` | Build only the optimized CLI and test a mounted volume |
 | `make check` | Check the format, run the tests, build the app and check the translations |
 | `make format` | Format the code |
 | `make strings` | Build, then update the string catalogs |
@@ -40,6 +41,8 @@ Use the release app to judge speed, since debug builds are not optimized. Start 
 Finder, permissions and hardware need manual checks with `make run`. Choose those that fit the change:
 
 - **Copy engine**: APFS, exFAT and SMB destinations, a full disk, and a disk unplugged during the copy
+- **Load tests**: use fresh temporary folders on each target. Start with an empty file, small files and accented names. Increase to hundreds of small files, mixed sizes and a 256 MiB file. Check every copy independently, retry, and compare same-size files with the same timestamp but different bytes. Alternate builds and report the median of at least three runs for speed comparisons. Keep copy and verification times separate.
+- **Storage health**: compare the disk details and CLI counters on a local drive. Verify that unsupported USB and SMB devices do not display invented SMART values.
 - **SMB**: servers with and without extended attributes, a copy within one share, names with accents, a repeated copy, which must skip everything, and a server that disappears during the copy
 - **Finder copies**: drag and drop, copy and paste, several items, and canceling
 - **Finder menu**: every command, with Diskeed running and not running
@@ -51,6 +54,8 @@ Finder, permissions and hardware need manual checks with `make run`. Choose thos
 - **Queue**: verify two copies to different folders, save both lists from the result, and check each list in its own destination with `shasum -a 256 -c`.
 - **Concurrent access**: in a temporary directory, pause a transfer and check that both deletion commands refuse its source. After counting files for permanent deletion, replace one with a new file of the same name and confirm that the replacement survives.
 - **Interface**: light and dark appearance, at the minimum window size, in all languages
+
+Use `make stress VOLUME="/Volumes/Test"` for an opt-in check. It writes random data in a fresh test directory on that mount, compares SHA-256 independently and checks repeat handling. The default `smoke` stage copies four files. Set `STAGE` to `small`, `mixed`, `many` or `large` to include each successive stage, up to a 256 MiB file. Successful stages remove their own files. After a failure inspect the reported test folder for leftovers. The test requires at least 2 GiB free.
 
 Debug builds accept launch arguments that open a given state, such as `-debugSpace <folder>` or `-debugFrom <path> -debugTo <folder>`. `DebugLaunch.swift` lists them. `-AppleLanguages "(zh-Hant)"` starts the app in another language.
 
@@ -92,7 +97,7 @@ The permission prompts are in `project.yml` and `InfoPlist.xcstrings`. Change bo
 
 | Command | Output |
 |---|---|
-| `ports`, `volumes` | Ports, cables, disks and links |
+| `ports`, `volumes` | Ports, cables, disks, links and available drive health counters |
 | `activity`, `finder` | Live throughput, and Finder copies |
 | `info`, `scan` | Size and content of files and folders |
 | `bench` | Benchmark of a disk |

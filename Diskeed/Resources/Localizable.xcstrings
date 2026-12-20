@@ -1783,6 +1783,22 @@
         }
       }
     },
+    "Available Spare" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用备用空间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用備用空間"
+          }
+        }
+      }
+    },
     "Average File" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3269,6 +3285,70 @@
         }
       }
     },
+    "Driver Read Errors" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驱动程序读取错误次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驅動程式讀取錯誤次數"
+          }
+        }
+      }
+    },
+    "Driver Read Retries" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驱动程序读取重试次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驅動程式讀取重試次數"
+          }
+        }
+      }
+    },
+    "Driver Write Errors" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驱动程序写入错误次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驅動程式寫入錯誤次數"
+          }
+        }
+      }
+    },
+    "Driver Write Retries" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驱动程序写入重试次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驅動程式寫入重試次數"
+          }
+        }
+      }
+    },
     "Drop files or folders here" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3539,6 +3619,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加密"
+          }
+        }
+      }
+    },
+    "Estimated Endurance Used" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计已用寿命"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預估已用壽命"
           }
         }
       }
@@ -4071,6 +4167,22 @@
         }
       }
     },
+    "Host Writes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机写入总量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機寫入總量"
+          }
+        }
+      }
+    },
     "How File Sizes Affect the Speed" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4583,6 +4695,22 @@
         }
       }
     },
+    "Media Errors" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "介质错误次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒體錯誤次數"
+          }
+        }
+      }
+    },
     "Menu Bar" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4755,6 +4883,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要將「%@」丟到垃圾桶嗎？"
+          }
+        }
+      }
+    },
+    "NVMe Critical Warning Mask" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NVMe 严重警告位掩码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NVMe 重大警告位元遮罩"
+          }
+        }
+      }
+    },
+    "NVMe Temperature" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NVMe 温度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NVMe 溫度"
           }
         }
       }
@@ -8092,6 +8252,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取"
+          }
+        }
+      }
+    },
+    "Unsafe Shutdowns" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "异常关机次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "異常關機次數"
           }
         }
       }

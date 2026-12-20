@@ -179,8 +179,8 @@ private func volumeCapabilities(_ path: String) -> vol_capabilities_attr_t? {
 }
 
 /// The path must still name the open regular file, with no other hard links.
-func matchesSingleFile(_ fd: Int32, _ path: String) -> Bool {
+func matchesSingleFile(_ fd: Int32, _ path: String, requireEmpty: Bool = false) -> Bool {
     var a = stat(), b = stat()
     return fstat(fd, &a) == 0 && a.st_mode & S_IFMT == S_IFREG && a.st_nlink == 1 && lstat(path, &b) == 0 && a.st_dev == b.st_dev
-        && a.st_ino == b.st_ino
+        && a.st_ino == b.st_ino && (!requireEmpty || (a.st_ino != 0 && a.st_size == 0 && b.st_size == 0))
 }

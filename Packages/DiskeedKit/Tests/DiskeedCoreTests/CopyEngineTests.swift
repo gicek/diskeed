@@ -67,6 +67,20 @@ final class CopyEngineTests: DiskTestCase {
         try assertIdentical()
     }
 
+    func testVerifiedCloneReadsBothFilesAndExportsDigest() throws {
+        try write("src/photo", 4096)
+        let p = plan(true)
+        try XCTSkipUnless(p.canClone)
+        let engine = CopyEngine(plan: p, verify: true)
+        let result = engine.run()
+        XCTAssertEqual(result.cloned, 1)
+        XCTAssertEqual(result.verified, 1)
+        XCTAssertEqual(result.verificationTotal, 4096)
+        XCTAssertEqual(result.verifyBytes, 4096)
+        XCTAssertEqual(engine.checksums.entries.map(\.path), ["src/photo"])
+        XCTAssertEqual(result.written, 0)
+    }
+
     func testRerunSkipsAndChangedFileKeepsBoth() throws {
         try makeTree()
         CopyEngine(plan: plan()).run()
@@ -536,6 +550,7 @@ final class CopyEngineTests: DiskTestCase {
         let s = e.run()
         XCTAssertEqual(s.phase, .finished); XCTAssertEqual(s.verified, 1)
         XCTAssertEqual(s.failures, ["src/a.bin: the copy differs from the source"])
+        XCTAssertEqual(e.checksums.entries.map(\.path), ["src/b.bin"])
     }
 
     func testPauseBeforeStartIsIgnored() throws {

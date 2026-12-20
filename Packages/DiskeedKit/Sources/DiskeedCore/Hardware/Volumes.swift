@@ -71,6 +71,8 @@ public struct VolumeInfo: Identifiable, Hashable, Sendable {
     public let usb: USBDevice?
     public let viaHub: Bool
     public let uuid: String?
+    public internal(set) var rotational: Bool?
+    public internal(set) var ioHealth = IOHealth()
 
     public var used: Int64 { max(0, total - available) }
     public var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
@@ -159,16 +161,21 @@ public enum VolumeInspector {
 
         var whole: String?, model: String?, proto = "", link: LinkInfo?, port: String?, usb: USBDevice?
         var hub = false
+        var rotational: Bool?
+        var health = IOHealth()
         var kind: VolumeInfo.Kind = v.volumeIsLocal == false ? .network : (v.volumeIsInternal == true ? .internalDisk : .external)
 
         if let bsd, let media = RegEntry.media(bsdName: bsd) {
             let chain = media.ancestry
             if let i = chain.firstIndex(where: { $0.className == "IOBlockStorageDriver" }) {
+                health = IOHealth(chain[i].dict("Statistics"))
                 whole = chain[..<i].last { $0.isKind(of: "IOMedia") }?.string("BSD Name")
             }
             let names = Set(chain.map(\.className))
             let usbIDs = chain.filter { $0.isKind(of: "IOUSBHostDevice") }.compactMap(\.id)
-            // Only the name is taken from this dictionary. Nothing else in it is kept, shown or logged.
+            let medium = chain.lazy.compactMap { $0.dict("Device Characteristics")?["Medium Type"] as? String }.first
+            if medium == "Rotational" { rotational = true }
+            if medium == "Solid State" { rotational = false }
             model = chain.lazy.compactMap { $0.dict("Device Characteristics")?["Product Name"] as? String }.first?
                 .trimmingCharacters(in: .whitespaces)
             let interconnect = chain.lazy.compactMap { $0.dict("Protocol Characteristics")?["Physical Interconnect"] as? String }.first
@@ -206,7 +213,8 @@ public enum VolumeInspector {
             total: Int64(v.volumeTotalCapacity ?? 0), available: Int64(v.volumeAvailableCapacity ?? 0),
             blockSize: Int(fs.f_bsize), readOnly: fs.f_flags & UInt32(MNT_RDONLY) != 0,
             bsdName: bsd, wholeDisk: whole, model: model, protocolName: proto, link: link, portKey: port,
-            usb: usb, viaHub: hub, uuid: v.volumeUUIDString ?? (kind == .network ? share(from) : nil))
+            usb: usb, viaHub: hub, uuid: v.volumeUUIDString ?? (kind == .network ? share(from) : nil), rotational: rotational,
+            ioHealth: health)
     }
 
     /// The server and share of a network volume without the user name. Another server may be mounted at the same path later.

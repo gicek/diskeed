@@ -23,9 +23,14 @@ public struct BenchmarkResult: Codable, Identifiable, Hashable, Sendable {
     public init() {}
 
     public var profile: SpeedProfile {
-        SpeedProfile(
+        var profile = SpeedProfile(
             read: seqRead, write: seqWrite, createOverhead: createOverhead, openOverhead: openOverhead, measured: true,
             mediumWrite: mediumWrite)
+        if let cliff = cacheCliff {
+            profile.cacheBytes = cliff.bytes
+            profile.sustainedWrite = cliff.after
+        }
+        return profile
     }
 
     /// Seconds between the values of `sustained`.

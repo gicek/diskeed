@@ -124,11 +124,15 @@ final class TransferModel {
         }
     }
 
+    @ObservationIgnored private var recentCosts = RecentCopyCosts()
+
     private func updateEstimate() {
         guard let p = plan, let a = p.sourceVolume, let b = p.targetVolume else { estimate = nil; return }
         let m = AppModel.shared
+        let source = m.benchmarks.profile(a), target = m.benchmarks.profile(b)
         estimate = SpeedModel.estimate(
-            p.histogram, folders: p.directories.count, from: m.benchmarks.profile(a), to: m.benchmarks.profile(b), sameDisk: p.sameDisk)
+            p.histogram, folders: p.directories.count, from: source, to: target, sameDisk: p.sameDisk,
+            recentPerFile: target.measured ? nil : recentCosts.perFile(p))
     }
 
     func start() {
@@ -198,6 +202,7 @@ final class TransferModel {
         let done = engine
         engine = nil
         // The list of a large copy takes up much memory. The result page only needs the totals, and a retry plans again.
+        if let plan, let status, let estimate { recentCosts.record(plan, status: status, estimate: estimate) }
         plan?.discardItems()
         if isVerified, let s = status, s.phase == .finished, s.verified > 0, let done { keepChecksums(done) }
         // Stop after a failure or a cancellation, so that the next copy does not hide the result.

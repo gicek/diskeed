@@ -271,7 +271,7 @@ private struct SetupView: View {
                 ProgressView().controlSize(.small); Text("Analyzing files…").foregroundStyle(.secondary); Spacer()
             } else if let p = t.plan {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(headline(p, t.estimate)).font(.headline)
+                    Text(headline(p, t.estimate, verify: t.verify)).font(.headline)
                     Text(detail(p, t.estimate)).font(.callout).foregroundStyle(.secondary)
                 }
                 .monospacedDigit().lineLimit(1)
@@ -287,8 +287,8 @@ private struct SetupView: View {
         .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 12).frame(minHeight: 56)
         .glassCapsule().frame(maxWidth: 844).padding(.horizontal, 28).padding(.bottom, 16)
     }
-    private func headline(_ p: CopyPlan, _ e: TransferEstimate?) -> String {
-        if p.canClone { return String(localized: "Almost instant") }
+    private func headline(_ p: CopyPlan, _ e: TransferEstimate?, verify: Bool) -> String {
+        if p.canClone { return verify ? String(localized: "Ready") : String(localized: "Almost instant") }
         return e.map(Fmt.estimate) ?? String(localized: "Ready")
     }
     private func detail(_ p: CopyPlan, _ e: TransferEstimate?) -> String {

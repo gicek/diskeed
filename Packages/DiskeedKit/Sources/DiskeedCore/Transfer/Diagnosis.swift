@@ -351,7 +351,7 @@ public enum Diagnosis {
                 Finding(
                     .good, localized("Continued an interrupted copy"),
                     localized(
-                        "\(Fmt.bytes(s.resumed)) of a large file were already at the destination and were not written again. The end of that part was compared with the source first."
+                        "\(Fmt.bytes(s.resumed)) of a large file were already at the destination and were not written again. Every retained block was compared with the source first."
                     ), kind: .resumed))
         }
         guard s.written > 0, s.copyElapsed >= 1 else { return out }
@@ -481,7 +481,8 @@ public enum Diagnosis {
     }
 
     private static func basis(_ e: TransferEstimate) -> String {
-        e.measured
+        if e.calibrated == true { return localized("Estimated from recent transfers of similar files between these disks.") }
+        return e.measured
             ? localized("Based on the benchmark.")
             : localized("Estimated from typical values. A benchmark makes this more precise.")
     }

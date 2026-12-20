@@ -40,7 +40,7 @@ define LAUNCH
 	open $(1)
 endef
 
-.PHONY: help project open build run release run-release dist publish bump quit fresh test check lint format strings \
+.PHONY: help project open build run release run-release dist publish bump quit fresh test check stress lint format strings \
 	strings-check icon dmg-art clean
 
 help: ## Show this help
@@ -97,6 +97,15 @@ test: ## Run the unit tests of DiskeedKit
 	@mkdir -p build
 	cd $(KIT) && xcodebuild test -scheme DiskeedKit -destination 'platform=macOS,arch=arm64' \
 		-derivedDataPath $(CURDIR)/build/kit -quiet 2>&1 | $(call STRICT,test)
+
+# An optimized CLI only. Do not register a development app or its Finder extension.
+STAGE ?= smoke
+export VOLUME STAGE
+stress: project ## Check copies on VOLUME=/Volumes/... up to STAGE=smoke, small, mixed, many or large
+	@mkdir -p build
+	xcodebuild -project $(PROJECT) -scheme diskeed-cli -configuration Release -destination 'platform=macOS,arch=arm64' \
+		-derivedDataPath build/stress-dd CODE_SIGNING_ALLOWED=NO -quiet build 2>&1 | $(call STRICT,stress)
+	@python3 scripts/stress_copy.py build/stress-dd/Build/Products/Release/diskeed-cli "$$VOLUME" --through "$$STAGE"
 
 check: lint test build strings-check ## Check the format, tests, build and translations. Required for every change
 	@echo "==> All checks passed"

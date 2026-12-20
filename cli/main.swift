@@ -118,6 +118,22 @@ struct Command {
             print("● \(v.name) [\(v.path)] \(v.kind.rawValue) \(v.fileSystemName), cluster \(v.blockSize), \(space)")
             print("    disk \(v.wholeDisk ?? "-") \(v.model ?? "-"), protocol \(v.protocolTitle), link \(v.link?.title ?? "-")")
             print("    port \(v.portTitle ?? "-")\(v.viaHub ? ", through a hub" : "")")
+            if let rotational = v.rotational { print("    medium: " + (rotational ? "rotational" : "solid state")) }
+            let health = v.ioHealth
+            for (name, count) in [
+                ("read errors", health.readErrors), ("write errors", health.writeErrors),
+                ("read retries", health.readRetries), ("write retries", health.writeRetries),
+            ] {
+                if let count { print("    driver \(name): \(count)") }
+            }
+            if let smart = NVMeHealth.read(v) {
+                print("    NVMe SMART critical warning mask: \(smart.warnings), endurance used: \(smart.used)%")
+                if let temp = smart.celsius { print("    temperature: \(temp) °C") }
+                if let spare = smart.spare { print("    available spare: \(spare)%") }
+                if let errors = smart.mediaErrors { print("    media errors: \(errors)") }
+                if let written = smart.written { print("    host writes: \(Fmt.bytes(written))") }
+                if let count = smart.unsafeShutdowns { print("    unsafe shutdowns: \(count)") }
+            }
             if let n = networks[v.id] {
                 var facts = [n.title, n.bitsPerSecond.map(Fmt.bits), n.smbVersion]
                 if case .wifi(let w) = n.medium {

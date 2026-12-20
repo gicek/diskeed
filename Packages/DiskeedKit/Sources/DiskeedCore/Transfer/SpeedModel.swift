@@ -9,6 +9,9 @@ public struct SpeedProfile: Codable, Hashable, Sendable {
     public var measured: Bool
     /// Write speed for files of a few megabytes. Without a measurement, 70% of the sequential speed.
     public var mediumWrite: Double?
+    /// Observed sustained write transition on the same disk and link.
+    var cacheBytes: Double?
+    var sustainedWrite: Double?
     public var pooledWrite: Double { mediumWrite ?? write * 0.7 }
 
     public init(read: Double, write: Double, createOverhead: Double, openOverhead: Double, measured: Bool, mediumWrite: Double? = nil) {
@@ -72,6 +75,8 @@ public struct TransferEstimate: Codable, Sendable, Hashable {
     public var sequentialBytes: Int64?
     /// Whether the side that sets the speed was benchmarked.
     public let measured: Bool
+    /// Present only for estimates calibrated with recent transfers.
+    var calibrated: Bool?
     /// Expected seconds to create the folders, which comes before the files. Older records do not have it.
     public var folderSeconds: Double?
     public var seconds: Double { bucketSeconds.reduce(0, +) + (folderSeconds ?? 0) }
@@ -98,18 +103,28 @@ public struct TransferEstimate: Codable, Sendable, Hashable {
 public enum SpeedModel {
     public static func estimate(
         _ h: SizeHistogram, folders: Int = 0, from src: SpeedProfile, to dst: SpeedProfile,
-        sameDisk: Bool
+        sameDisk: Bool, recentPerFile: Double? = nil
     ) -> TransferEstimate {
         func limit(_ w: Double) -> Double { sameDisk ? 1 / (1 / src.read + 1 / w) : min(src.read, w) }
-        let bw = limit(dst.write), pooled = limit(dst.pooledWrite)
-        let per = src.openOverhead + dst.createOverhead
+        let sequential = Double(h.bytes[SizeHistogram.firstSequential...].reduce(0, +))
+        var bw = limit(dst.write)
+        if let boundary = dst.cacheBytes, let steady = dst.sustainedWrite, boundary > 0, boundary < sequential,
+            steady > 0, steady < dst.write
+        {
+            let seconds = boundary / bw + (sequential - boundary) / limit(steady)
+            bw = sequential / seconds
+        }
+        let pooled = limit(dst.pooledWrite)
+        let recent = recentPerFile.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let per = recent ?? (src.openOverhead + dst.createOverhead)
         let first = SizeHistogram.firstSequential
         let secs = (0..<5).map { Double(h.bytes[$0]) / ($0 < first ? pooled : bw) + Double(h.counts[$0]) * per }
         return TransferEstimate(
             bandwidth: bw, pooled: pooled, perFile: per, bucketSeconds: secs, totalBytes: h.totalBytes,
             sequentialBytes: h.bytes[first...].reduce(0, +),
             // If the source is clearly faster, only the benchmark of the destination matters.
-            measured: dst.measured && (src.measured || src.read > dst.write * 1.5),
+            measured: recent == nil && dst.measured && (src.measured || src.read > dst.write * 1.5),
+            calibrated: recent == nil ? nil : true,
             folderSeconds: Double(folders) * dst.createOverhead)
     }
 }

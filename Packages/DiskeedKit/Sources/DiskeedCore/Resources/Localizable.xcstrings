@@ -99,18 +99,18 @@
         }
       }
     },
-    "%@ of a large file were already at the destination and were not written again. The end of that part was compared with the source first." : {
+    "%@ of a large file were already at the destination and were not written again. Every retained block was compared with the source first." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一个大文件已有 %@ 在目标位置，没有重复写入。继续之前已将这部分的末尾与源文件比对。"
+            "value" : "目标位置已有该大文件的 %@ 数据。已逐块与源文件核对，无需重复写入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一個大檔案已有 %@ 在目標位置，沒有重複寫入。繼續之前已將這部分的結尾與來源檔案比對。"
+            "value" : "目的地已有此大型檔案的 %@ 資料。已逐一比對來源檔案的資料區塊，無需重複寫入。"
           }
         }
       }
@@ -1045,6 +1045,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在從 iCloud 下載「%@」"
+          }
+        }
+      }
+    },
+    "Estimated from recent transfers of similar files between these disks." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据这些磁盘之间近期同类文件的传输记录估算。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根據這些磁碟之間近期同類檔案的傳輸記錄估算。"
           }
         }
       }

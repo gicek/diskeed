@@ -46,21 +46,27 @@ The transfer engine and the deletion engine both depend on shared file access co
 
 `SystemFiles` names the files that macOS creates for itself: `.DS_Store` and `.localized` in any folder, and at the root of a volume the Spotlight index, the event log, the Trash and the storage of versions. The planner leaves them out of folders unless the destination is a built-in disk, and counts them.
 
+The default conflict policy filters on size and modification time, then compares regular files in 1 MiB blocks with cancellation checks. It checks file size and modification time again after reading. An unreadable candidate does not count as identical. The same rules apply to numbered names.
+
 The list of items exists only until the copy ends. The result page uses the totals, and Retry lists the sources again.
 
 No data moves while the engine checks the destination, creates the folders and, at the end, sets their dates and permissions. `TransferStatus.wait` names these steps, an iCloud download, and any five seconds without progress. Creating folders counts towards the progress and the expected time, since it can take a good part of the copy on exFAT.
 
-The volume is synchronized before the copy is reported as finished. Not every volume can do that, so the copy fails only for an error that means lost data: an I/O error, a full or read-only disk, or a destination that is gone. Verification reads the files written in this run again and compares SHA-256 values. A copy that cannot be read is reported as such and not as different, and a disk that disappears ends the verification. Skipped and cloned files are not verified.
+The volume is synchronized before the copy is reported as finished. Not every volume can do that, so the copy fails only for an error that means lost data: an I/O error, a full or read-only disk, or a destination that is gone. Verification reads the files written in this run again and compares SHA-256 values. Network verification uses up to four readers. Local verification reads one file at a time. A copy that cannot be read is reported as such and not as different, and a disk that disappears ends the verification. For an APFS clone, verification reads and hashes both the source and the clone. Only successful comparisons enter the checksum list. Skipped files do not enter the verification pass.
 
 `Verifier` works after the fact and only reads. It lists the originals, then four workers read each original and its copy at the same time, past the system cache, and compare SHA-256 values. A different size is reported without reading. `ChecksumManifest` reads and writes lists in the format of `shasum`, with the escaping of the GNU tools for names with a backslash or a line break. Each verified copy in a queue writes its own temporary checksum list. The result offers the completed lists in queue order, even if the writes finish out of order. Starting a new transfer manually or quitting clears the lists.
 
-Files are cloned if all sources are on the APFS volume of the destination. Sources on several volumes are handled per source: the planner looks up the name form and the metadata support for each of them and adds up the space they need. Otherwise, files under 64 MB are copied by eight workers, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
+Files are cloned if all sources are on the APFS volume of the destination. Sources on several volumes are handled per source: the planner looks up the name form and the metadata support for each of them and adds up the space they need. Otherwise, files under 64 MB are copied by a bounded worker pool, and larger ones by a reader and a writer thread with shared buffers. From 1 MB, the system cache is bypassed so that progress reflects the disk.
 
 `fcopyfile` writes an extra `._` file per file on exFAT, which halves the speed for small files. Files without metadata worth keeping therefore get only their times and permissions set. Existing `._` files are recognized by their AppleDouble header and left out, since macOS recreates them.
 
 macOS also adds `com.apple.provenance` to new files by itself, which creates a `._` file on exFAT even if nothing else is stored. The engine therefore removes the `._` file of its own temporary file before the rename if it holds nothing else. When the user chose to leave out metadata, the engine copies no extended attributes to volumes without support for them, and always removes this file. Folders created by the copy follow when their content is complete. ACLs are lost on these volumes, as in any copy by macOS.
 
 `CopyPlanner` counts the new items that need a `._` file in `SplitMetadata`, and `shouldAskAboutMetadata` decides whether the app asks. macOS can create `._` files again when another program changes an item.
+
+### Worker selection
+
+Small-file copies start with eight workers locally and twelve over a network. On a reported rotating disk, they use two workers or one when both ends share the disk. Unknown media types stay unknown. For jobs with at least three windows of work, the engine compares two windows of 128 local or 48 network files. It tries four local or sixteen network workers and keeps the new count only for comparable size buckets and sufficient throughput. Errors reduce concurrency. Each worker uses a buffer sized for the batch, capped at 8 MiB.
 
 ### Network volumes
 
@@ -70,7 +76,7 @@ SMB volumes behave differently from disks, and differently on each server. On th
 - sets the times after closing a file, because some servers set the modification date when a written file is closed.
 - uses the form of a name in which macOS lists it (`listedForm`). Otherwise macOS may not find an existing file whose name has accents or Hangul, although renaming would replace it.
 - writes without the cache and checks the result of closing a file, so that no failed write is missed.
-- tries exclusive rename and then an exclusive hard link for a new file. A server without either operation returns an error rather than risking replacement. Many servers accept permissions without storing them.
+- tries exclusive rename and then an exclusive hard link for a new file. If neither is supported, the engine exclusively creates a zero-length reservation and requires a nonblocking file lock on SMB. It verifies that the path still names the same empty, singly linked file before renaming. It remembers a successful fallback for the job. The check and rename are separate calls, so another client ignoring the lock can still replace the reservation. An interruption may leave the empty file. Many servers accept permissions without storing them.
 - ends the copy when the connection is lost, instead of reporting every remaining file. macOS takes about a minute to give up on a server. Temporary files may then stay on it.
 
 A server can report wrong permissions for a folder. `canCreateFiles` therefore creates and removes a temporary file before a copy is refused.
@@ -86,6 +92,10 @@ bandwidth = min(source read, target write)
 ```
 
 Files below 16 MB count with the write speed that the benchmark measured for files of a few megabytes, or 70% of the sequential speed without one. Larger files count with the sequential speed. The time that is left follows the same rule: large files are copied last, so what is left is theirs first.
+
+For an unbenchmarked destination, the app can learn per-file latency from comparable jobs during the current session. It retains up to 32 measurements for one hour, keyed by the source and destination profiles and file size bucket. Only successful transfers of at least 64 files in the same sub-MiB bucket qualify. It excludes retries with conflicts, skipped files, clones, downloads, metadata warnings and server copies. A majority of the last five matching costs must agree within a factor of 1.5 of their median, with at least two measurements. This history stays in memory.
+
+When a sustained benchmark of the destination on the same link shows a cache cliff, the sequential estimate accounts for the bytes before and after that point separately. Each rate is limited by the source. During large files the remaining time uses the median of up to seven recent positive sequential samples, falling back to the live rate with fewer than three.
 
 The values come from the disk's latest benchmark over the same link, or from typical values for the link, which are labeled as estimates. Progress follows estimated time rather than bytes, because small files hold little data but take much of the time.
 
@@ -109,7 +119,7 @@ Apple does not document this behavior, so it can change with a macOS update.
 
 Move to Trash and Delete Immediately run protection and busy-path checks off the main thread before and after confirmation. Both compare the device, inode and creation time with the selection. Permanent deletion opens the parent without following links, checks the entry with `fstatat` and removes it with `unlinkat` on that descriptor. The final identity check and removal are separate system calls. Trash uses the system recycle operation.
 
-`PathAccess` reserves paths and ancestor identities for the duration of a copy, verification or deletion. Overlapping operations in the same process are refused if either deletes. Finder activity is checked separately from the latest observed paths. Other processes do not share these reservations.
+`PathAccess` reserves paths and ancestor identities for the duration of a copy, verification or deletion. The app and CLI share reservations in a private subdirectory of the user's temporary directory. Each record contains SHA-256 digests of paths and file identities. A directory lock serializes registration. Each process holds a file lock until the operation ends, so the next operation can reclaim a stale record after a crash. Overlap is refused if either job deletes. Finder activity is checked separately from the latest observed paths. Unrelated applications and other machines do not participate.
 
 When a deletion ends, the Space page reads the parent folders again, since FSEvents does not report every deletion.
 
@@ -125,6 +135,8 @@ FSEvents keeps the result current. A saved scan contains the last event ID, so r
 
 | Information | Source |
 |---|---|
+| Disk errors and retries | Optional read and write counters from the block storage driver |
+| NVMe health | The DriveHealth C target calls the system NVMe SMART interface on capable devices. It reads only the health log, on demand in the CLI and every minute while the disk page is open |
 | Disk throughput | `IOBlockStorageDriver` statistics. Not available for network volumes |
 | App throughput | `proc_pid_rusage`, for the current user's processes |
 | USB and PCIe links | `IOUSBHostDevice`, `IOPCIDevice` |
