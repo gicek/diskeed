@@ -41,8 +41,8 @@ settings:
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     GCC_TREAT_WARNINGS_AS_ERRORS: YES
     GENERATE_INFOPLIST_FILE: NO
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "4"
   configs:
     Release:
       # Leaves out get-task-allow, so that other processes cannot attach to an app with Full Disk Access.
